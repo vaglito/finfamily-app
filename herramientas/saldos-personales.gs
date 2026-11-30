@@ -82,3 +82,9 @@ function quitarSaldosPersonales() {
  * y las columnas técnicas _ID_FORM y _HUELLA_FORM de las 5 hojas de gastos y el Id de «Por confirmar». Quedan visibles
  * SALDO INDIVIDUAL y las filas QUEDA REAL de cada persona (39 y 40).
  */
+
+/**
+ * Paso único 5 (ya ejecutado el 2026-11-30): la fila 36 (saldo común por persona, oculta) redondea al céntimo igual que la
+ * app (Math.round de los céntimos ÷ 2): =INT(ROUND(B35*100,0)/2+0.5)/100. Con eso QUEDA REAL da exactamente lo mismo
+ * que la app (antes difería en 1 céntimo cuando el saldo común tenía céntimos impares).
+ */
