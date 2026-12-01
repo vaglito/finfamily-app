@@ -6,7 +6,7 @@ import { API_URL } from './config.js';
 // La app aparte para registrar gastos (gasto.html) usa este mismo código en modo "gasto".
 const SOLO_GASTO = document.documentElement.dataset.app === 'gasto';
 // Versión de esta copia de la app: se sube junto con la de sw.js en cada publicación (ver revisarVersionPublicada).
-const VERSION_APP = 'finfamily-v192';
+const VERSION_APP = 'finfamily-v193';
 // Gasto rápido en computadora: abre la misma pantalla "Nuevo gasto" de la app (pedido del usuario, v151).
 // Solo en una computadora de verdad (mouse, sin pantalla táctil) y nunca en la app instalada: en el celular, aunque
 // sea ancho o esté en modo escritorio, gasto.html se queda para poder instalarse como app de gastos rápidos.
@@ -7401,10 +7401,14 @@ async function vistaTarjeta(id) {
   if (estado.selTarjeta !== id) { estado.selTarjeta = id; estado.seleccion = new Set(); }
   const esHormiga = t.id === 'HORMIGA' || !!t.cuenta;
   const enEspera = (c) => estado.filasEnEspera.has(`${t.hoja}#${c.fila}`);
-  const marcable = (c) => c.estado !== 'Pagado' && !enEspera(c);
-  const pendientesTC = consumosDe([t], () => true).filter((c) => esHormiga || c.estado !== 'Pagado');
-  const porPagar = pendientesTC.length;
-  const partes = porConceptoDe(pendientesTC, 4);
+  const pagado = (c) => normalizar(c.estado) === 'pagado';
+  const marcable = (c) => !pagado(c) && !enEspera(c);
+  const grupos = (t.estados || []).map((g) => ({
+    ...g,
+    consumos: (g.consumos || []).filter((c) => esHormiga || !pagado(c)),
+  })).filter((g) => g.consumos.length);
+  const todos = grupos.flatMap((g) => g.consumos);
+  const partes = porConceptoDe(todos, 4);
   const totalPartes = partes.reduce((s, p) => s + p.valor, 0) || 1;
 
   // En computadora: tarjeta a la izquierda (fija) y consumos a la derecha.
@@ -7416,7 +7420,7 @@ async function vistaTarjeta(id) {
       esHormiga ? null : h('button', { type: 'button', class: 'boton datos-tc', onclick: () => editarDatosTC(t) }, 'Editar datos de la tarjeta'),
       h('section', { class: 'panel resumen-tc' },
         esHormiga ? null : h('div', { class: 'linea' }, h('span', { class: 'suave' }, 'Próximo pago'), estadoPill(t.proximoVence, t.pendiente, pagoDeTC(t))),
-        h('div', { class: 'linea' }, h('span', { class: 'suave' }, esHormiga ? 'Gastos del mes' : 'Consumos por pagar'), h('strong', {}, String(porPagar))),
+        h('div', { class: 'linea' }, h('span', { class: 'suave' }, esHormiga ? 'Gastos del mes' : 'Consumos por pagar'), h('strong', {}, String(todos.length))),
         (t.cuenta ? nombreCorto(t.cuenta.titular) : duenioTC(t)) ? h('div', { class: 'linea' }, h('span', { class: 'suave' }, 'Titular'),
           h('span', { class: 'titular' }, avatar(t.cuenta ? nombreCorto(t.cuenta.titular) : duenioTC(t), 'chico'), t.cuenta ? nombreCorto(t.cuenta.titular) : duenioTC(t))) : null,
         partes.length ? h('div', { class: 'resumen-conceptos' },
@@ -7431,7 +7435,6 @@ async function vistaTarjeta(id) {
     estado.mensajeTarjeta = null;
   }
 
-  const todos = [];
   const barra = h('div', { class: 'barra-seleccion', hidden: true });
   const actualizarBarra = () => {
     const sel = todos.filter((c) => estado.seleccion.has(c.fila) && marcable(c));
@@ -7452,17 +7455,14 @@ async function vistaTarjeta(id) {
       } }, 'Marcar pagados'));
   };
 
-  const grupos = t.estados || [];
-  if (!grupos.length || grupos.every((g) => !(g.consumos || []).length)) {
+  if (!grupos.length) {
     col.append(vacio(t.cuenta ? 'Sin gastos con esta cuenta este mes.' : esHormiga ? 'Sin gastos hormiga este mes.' : 'No hay consumos pendientes.'));
   }
 
   const botonesGrupo = [];
-  const montoMax = Math.max(1, ...grupos.flatMap((g) => (g.consumos || []).map((c) => Math.abs(c.monto) || 0)));
+  const montoMax = Math.max(1, ...todos.map((c) => Math.abs(c.monto) || 0));
   for (const g of grupos) {
-    const consumos = g.consumos || [];
-    if (!consumos.length) continue;
-    todos.push(...consumos);
+    const { consumos } = g;
     const pendientes = consumos.filter(marcable);
     const titulo = esHormiga ? nombreMesClave(mesActual()) : g.vence ? `Vence ${fechaCorta(g.vence)}` : 'Sin fecha de vencimiento';
     const zona = h('div', { class: 'acciones' });
@@ -7502,13 +7502,15 @@ async function vistaTarjeta(id) {
           // Cuánto puso cada persona en este grupo: para saber de qué bolsillo sale el pago.
           (() => {
             const porPersona = new Map();
-            for (const c of consumos) { if (esHormiga || c.estado !== 'Pagado') { const n = (c.responsable || '').split(' ')[0] || 'Sin nombre'; porPersona.set(n, (porPersona.get(n) || 0) + (Number(c.monto) || 0)); } }
+            for (const c of consumos) {
+              const n = (c.responsable || '').split(' ')[0] || 'Sin nombre';
+              porPersona.set(n, (porPersona.get(n) || 0) + (Number(c.monto) || 0));
+            }
             if (!porPersona.size) return null;
             return h('div', { class: 'grupo-personas' }, [...porPersona].sort((a, b) => b[1] - a[1]).map(([n, v]) =>
               h('span', { class: 'gp-chip', title: `${n}: ${soles(v)}` }, avatar(n, 'mini'), h('b', {}, n), h('span', {}, soles(v)))));
           })()),
-        h('div', { class: 'derecha' }, h('strong', { class: 'monto-medio' }, soles(esHormiga ? g.total : g.pendiente)),
-          !esHormiga && g.total !== g.pendiente ? h('p', { class: 'suave' }, `de ${soles(g.total)}`) : null, zona)),
+        h('div', { class: 'derecha' }, h('strong', { class: 'monto-medio' }, soles(esHormiga ? g.total : g.pendiente)), zona)),
       h('ul', { class: 'lista consumos dias-plegables' }, consumos.flatMap((c, k) => {
         // Antes del primer consumo de cada día va una franja con la fecha y lo gastado ese día.
         const nuevoDia = k === 0 || consumos[k - 1].fecha !== c.fecha;
@@ -7523,7 +7525,7 @@ async function vistaTarjeta(id) {
           if (caja.checked) estado.seleccion.add(c.fila); else estado.seleccion.delete(c.fila);
           actualizarBarra();
         });
-        const etiquetaEstado = enEspera(c) ? 'En espera' : c.estado === 'Pagado' ? 'Pagado' : '';
+        const etiquetaEstado = enEspera(c) ? 'En espera' : pagado(c) ? 'Pagado' : '';
         const sub = [c.concepto, esHormiga ? c.medio : ''].filter(Boolean).join(' · ');
         const fila = h('li', { 'data-fila': String(c.fila), 'data-dia': c.fecha || '', 'data-concepto': c.concepto || 'Sin concepto', 'data-monto': String(Number(c.monto) || 0),
           'data-texto': normalizar(`${c.descripcion} ${limpiarComercio(c.descripcion)} ${c.concepto || ''} ${esHormiga ? c.medio || '' : ''}`) + ' ' + palabrasFecha(c.fecha) },
