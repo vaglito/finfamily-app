@@ -387,7 +387,7 @@ test('version: informa la lista de acciones; inicio y config traen la versión i
     new HojaFalsa('Configuración', [['Conceptos de Gasto', 'Responsable'], ['Limpieza', 'PersonaB']])]) });
   const r = m.llamar('version', {});
   assert.equal(r.ok, true);
-  assert.equal(r.datos.version, '1.36.0');
+  assert.equal(r.datos.version, '1.37.0');
   for (const a of ['desmarcarPagado', 'editarPresupuesto', 'ahorros', 'version', 'marcarPagado', 'inicio',
     'pendientes', 'confirmarPendiente', 'descartarPendiente', 'ajustesAvisos', 'guardarAjustesAvisos', 'datosTarjetas', 'guardarDatosTarjeta']) {
     assert.ok(r.datos.acciones.includes(a), 'falta la acción ' + a);
@@ -3186,6 +3186,21 @@ test('1.10.0: reenvio dice a dónde reenviar, muestra el código de Gmail solo a
   const r2 = d.llamar('reenvio', {});
   assert.equal(r2.datos.propio, true);
   assert.equal(r2.datos.codigo, '');
+});
+
+test('recuerda la configuración de Gmail por cuenta aunque todavía no haya compras', () => {
+  const m = motorCompleto({ propiedades: { CORREO_LECTOR: 'lector@example.test' } });
+  assert.equal(m.llamar('reenvio', {}, TOKEN_PERSONA_A).datos.configurado, false);
+  const filtro = m.llamar('reenvio', { configurado: true, nombre: 'PersonaA' }, TOKEN_PERSONA_B).datos;
+  assert.equal(filtro.configurado, true);
+  assert.equal(filtro.ultimoAviso, '');
+  assert.equal(m.llamar('reenvio', {}, TOKEN_PERSONA_B).datos.configurado, true);
+  assert.equal(m.llamar('reenvio', {}, TOKEN_PERSONA_A).datos.configurado, false);
+
+  assert.equal(m.llamar('inicio', {}, TOKEN_PERSONA_B).datos.gmailPersonal.configurado, false);
+  assert.deepEqual(m.llamar('importarComprasGmail', { compras: [] }, TOKEN_PERSONA_B).datos, { agregados: 0, omitidos: 0 });
+  assert.equal(m.llamar('inicio', {}, TOKEN_PERSONA_B).datos.gmailPersonal.configurado, true);
+  assert.equal(m.llamar('inicio', {}, TOKEN_PERSONA_A).datos.gmailPersonal.configurado, false);
 });
 
 test('1.10.0: un aviso reenviado sin saludo con nombre queda a nombre de quien lo recibió', () => {

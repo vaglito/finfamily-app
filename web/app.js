@@ -7,7 +7,7 @@ import { API_URL } from './config.js';
 // La app aparte para registrar gastos (gasto.html) usa este mismo código en modo "gasto".
 const SOLO_GASTO = document.documentElement.dataset.app === 'gasto';
 // Versión de esta copia de la app: se sube junto con la de sw.js en cada publicación (ver revisarVersionPublicada).
-const VERSION_APP = 'finfamily-v201';
+const VERSION_APP = 'finfamily-v202';
 // Gasto rápido en computadora: abre la misma pantalla "Nuevo gasto" de la app (pedido del usuario, v151).
 // Solo en una computadora de verdad (mouse, sin pantalla táctil) y nunca en la app instalada: en el celular, aunque
 // sea ancho o esté en modo escritorio, gasto.html se queda para poder instalarse como app de gastos rápidos.
@@ -4690,7 +4690,8 @@ function panelBolsas(b, mesNombre) {
 // Aviso compacto en Inicio: cuántos consumos esperan y cuánto suman; lleva a la pantalla Por confirmar.
 function botonBuscarCompras(gmailPersonal) {
   const email = emailSesion();
-  let etiqueta = gmailPersonal ? 'Conectar mi Gmail' : 'Buscar compras del banco';
+  let etiqueta = gmailPersonal ? (gmailPersonal.configurado || conexionGmailRecordada(email, 'personal')
+    ? 'Buscar compras en mi Gmail' : 'Conectar mi Gmail') : 'Buscar compras del banco';
   const estadoBusqueda = h('span', { class: 'suave', 'aria-live': 'polite' });
   const boton = h('button', { type: 'button', class: 'boton primario', onclick: async () => {
     ocuparBoton(boton, 'Buscando compras…');
@@ -4700,7 +4701,10 @@ function botonBuscarCompras(gmailPersonal) {
       if (lote && emailSesion() !== email) throw new Error('La sesión cambió. Vuelve a buscar desde tu cuenta.');
       const r = lote ? await llamarApi('importarComprasGmail', { compras: lote.compras }, { email })
         : await llamarApi('buscarCompras', {}, { email });
-      if (lote) etiqueta = 'Buscar compras en mi Gmail';
+      if (lote) {
+        recordarConexionGmail(email, 'personal');
+        etiqueta = 'Buscar compras en mi Gmail';
+      }
       if (r.motivo === 'ocupado') {
         estadoBusqueda.textContent = 'El lector está ocupado. Intenta de nuevo en un momento.';
         return;
@@ -6145,6 +6149,15 @@ function motorReenvio() { const v = versionMotor(); return v.a > 1 || (v.a === 1
 const CLAVE_REENVIO = 'ff:reenvio';
 const GMAIL_REENVIO = 'https://mail.google.com/mail/u/0/#settings/fwdandpop';
 const GMAIL_FILTROS = 'https://mail.google.com/mail/u/0/#settings/filters';
+function conexionGmailRecordada(email, modo) {
+  try { return !!email && localStorage.getItem(`ff:gmail:${modo}:${email}`) === '1'; } catch { return false; }
+}
+function recordarConexionGmail(email, modo) {
+  try { if (email) localStorage.setItem(`ff:gmail:${modo}:${email}`, '1'); } catch { /* nada */ }
+}
+function filtroConfigurado(d, email) {
+  return !!(d?.configurado || d?.ultimoAviso || conexionGmailRecordada(email, 'filtro'));
+}
 function reenvioGuardado() {
   try {
     const g = JSON.parse(localStorage.getItem(CLAVE_REENVIO) || 'null');
@@ -6152,9 +6165,11 @@ function reenvioGuardado() {
   } catch { return null; }
 }
 async function consultarReenvio() {
-  const d = await api.llamar('reenvio', {});
-  if (!d || typeof d !== 'object' || !d.destino) return null;
-  try { localStorage.setItem(CLAVE_REENVIO, JSON.stringify({ t: Date.now(), email: emailSesion(), d })); } catch { /* nada */ }
+  const email = emailSesion();
+  const d = await api.llamar('reenvio', {}, { email });
+  if (email !== emailSesion() || !d || typeof d !== 'object' || !d.destino) return null;
+  if (d.configurado || d.ultimoAviso) recordarConexionGmail(email, 'filtro');
+  try { localStorage.setItem(CLAVE_REENVIO, JSON.stringify({ t: Date.now(), email, d })); } catch { /* nada */ }
   return d;
 }
 const sinTildes = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -6195,7 +6210,8 @@ function chipCopiar(texto, etiqueta) {
   return b;
 }
 
-function abrirConectarAvisos(inicial) {
+function abrirConectarAvisos(inicial, alConfigurar) {
+  const email = emailSesion();
   let d = inicial || reenvioGuardado()?.d || null;
   let vivo = true;
   let reloj = null;
@@ -6220,7 +6236,7 @@ function abrirConectarAvisos(inicial) {
     h('div', { class: 'conectar-txt' }, h('strong', {}, titulo), h('small', { class: 'suave' }, ayuda),
       controles.filter(Boolean).length ? h('div', { class: 'conectar-ctrl' }, controles) : null));
   const pintar = () => {
-    const listo = !!d?.ultimoAviso;
+    const listo = filtroConfigurado(d, email);
     const conCodigo = !!d?.codigo;
     const marcarVerificado = h('button', { type: 'button', class: 'boton chico', onclick: () => {
       verificado = true;
@@ -6229,9 +6245,10 @@ function abrirConectarAvisos(inicial) {
     } }, conCodigo ? 'Ya verifiqué la dirección' : 'La dirección ya está verificada');
     caja.replaceChildren(...[
       h('span', { class: 'conectar-ico' + (listo ? ' ok' : '') }, icono(listo ? 'check' : 'tarjetas')),
-      h('p', { class: 'cierre-etq' }, listo ? '¡Avisos conectados!' : 'Conecta los avisos de tu banco'),
+      h('p', { class: 'cierre-etq' }, listo ? 'Filtro configurado' : 'Conecta los avisos de tu banco'),
       h('p', { class: 'suave' }, listo
-        ? `El último llegó el ${fechaCorta(String(d.ultimoAviso).slice(0, 10))}. Tus consumos aparecen solos en «Por confirmar».`
+        ? (d?.ultimoAviso ? `El último aviso llegó el ${fechaCorta(String(d.ultimoAviso).slice(0, 10))}.`
+          : 'El próximo aviso compatible aparecerá en «Por confirmar».')
         : 'Hazlo una vez desde una computadora. El filtro se encarga de enviar solo los avisos del banco.'),
       !d ? h('p', { class: 'suave' }, 'Cargando…')
         : d.propio ? h('p', {}, 'Este es el Gmail que lee los avisos: no hay nada que conectar.')
@@ -6253,16 +6270,35 @@ function abrirConectarAvisos(inicial) {
             } }, icono('descargar'), 'Descargar filtro'),
             enlace('Abrir filtros de Gmail', GMAIL_FILTROS))),
       !listo && d && !d.propio && bajado ? h('p', { class: 'suave conectar-pie' }, 'Después de crear el filtro, tu próximo aviso compatible aparecerá en «Por confirmar».') : null,
-      h('div', { class: 'acciones modal-acciones' }, h('button', { type: 'button', class: 'boton primario', onclick: cerrar }, listo ? 'Listo' : 'Cerrar'))].filter(Boolean));
+      h('div', { class: 'acciones modal-acciones' },
+        d && !d.propio && !listo ? h('button', { type: 'button', class: 'boton primario', onclick: async (ev) => {
+          if (email !== emailSesion()) return;
+          const b = ev.currentTarget;
+          b.disabled = true;
+          try {
+            if (motorDesde(37)) await llamarApi('reenvio', { configurado: true }, { email });
+            recordarConexionGmail(email, 'filtro');
+            cerrar();
+            alConfigurar?.();
+          } catch (err) {
+            b.disabled = false;
+            avisar(mensajeError(err, 'No se pudo guardar la configuración.'), 'error');
+          }
+        } }, 'Ya configuré el filtro') : null,
+        h('button', { type: 'button', class: listo ? 'boton primario' : 'boton', onclick: cerrar }, listo ? 'Listo' : 'Cerrar'))].filter(Boolean));
   };
   // Mientras la ventana está abierta se pregunta cada 8 s (el código y el primer aviso llegan solos).
   const refrescar = async () => {
     if (!vivo) return;
     try {
       const n = await consultarReenvio();
-      if (n && vivo && JSON.stringify(n) !== JSON.stringify(d)) { d = n; pintar(); }
+      if (n && vivo && JSON.stringify(n) !== JSON.stringify(d)) {
+        d = n;
+        pintar();
+        if (filtroConfigurado(n, email)) alConfigurar?.();
+      }
     } catch { /* sin conexión: se reintenta */ }
-    if (vivo && !d?.propio && !d?.ultimoAviso && ++vueltas < 75) reloj = setTimeout(refrescar, 8000);
+    if (vivo && !d?.propio && !filtroConfigurado(d, email) && ++vueltas < 75) reloj = setTimeout(refrescar, 8000);
   };
   pintar();
   document.body.append(dlg);
@@ -6274,14 +6310,16 @@ function abrirConectarAvisos(inicial) {
 // Aviso de Inicio para quien todavía no conecta sus avisos.
 function avisoConectar() {
   const sitio = h('section', { class: 'avisos-inicio aviso-conectar' });
+  const email = emailSesion();
   const pintarCon = (d) => {
-    if (!d || d.propio || d.ultimoAviso) { sitio.replaceChildren(); return; }
-    sitio.replaceChildren(h('button', { type: 'button', class: 'aviso-fila', onclick: () => abrirConectarAvisos(d) },
+    if (!d || d.propio || filtroConfigurado(d, email)) { sitio.replaceChildren(); return; }
+    sitio.replaceChildren(h('button', { type: 'button', class: 'aviso-fila', onclick: () => abrirConectarAvisos(d, () => sitio.replaceChildren()) },
       icono('tarjetas'),
       h('span', {}, h('strong', {}, 'Conecta los avisos de tu banco'), h('small', {}, 'Configura el filtro de Gmail desde una computadora')),
       icono('adelante')));
   };
   const g = reenvioGuardado();
+  if (filtroConfigurado(g?.d, email)) return sitio;
   pintarCon(g?.d);
   const espera = !g ? 0 : (g.d?.propio || g.d?.ultimoAviso) ? 7 * 86400000 : 30 * 60000;
   if (!g || Date.now() - g.t > espera) consultarReenvio().then(pintarCon).catch(() => { /* nada */ });
@@ -6295,9 +6333,9 @@ function filaReenvio() {
   const pintarCon = (d) => {
     if (!d) { fila.remove(); return; }
     if (d.propio) { control.replaceChildren(h('span', { class: 'pill ok' }, 'Este Gmail')); return; }
-    control.replaceChildren(d.ultimoAviso
-      ? h('button', { type: 'button', class: 'pill ok', onclick: () => abrirConectarAvisos(d) }, 'Conectado')
-      : h('button', { type: 'button', class: 'boton chico primario', onclick: () => abrirConectarAvisos(d) }, 'Conectar'));
+    control.replaceChildren(filtroConfigurado(d, emailSesion())
+      ? h('button', { type: 'button', class: 'pill ok', onclick: () => abrirConectarAvisos(d) }, 'Configurado')
+      : h('button', { type: 'button', class: 'boton chico primario', onclick: () => abrirConectarAvisos(d, () => pintarCon(d)) }, 'Conectar'));
   };
   const g = reenvioGuardado();
   if (g) pintarCon(g.d); else control.append(h('span', { class: 'suave' }, '…'));

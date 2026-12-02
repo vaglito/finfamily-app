@@ -26,7 +26,7 @@
  *   FINFAMILY_ICONOS               ícono elegido para cada tipo de gasto (motor 1.5.1).
  */
 
-var VERSION = '1.36.0';
+var VERSION = '1.37.0';
 var ZONA_HORARIA = 'America/Lima';
 var DIAS_AVISO = 3;
 var SEGUNDOS_CACHE_TOKEN = 300;
@@ -437,19 +437,28 @@ function codigoDeReenvio_(email) {
   return mejor;
 }
 
-function accionReenvio_(usuario) {
+function claveConexionGmail_(usuario, modo) {
+  return 'FINFAMILY_CONEXION_GMAIL_' + modo + '_' + hashHex_(usuario.email);
+}
+
+function recordarConexionGmail_(usuario, modo) {
+  var clave = claveConexionGmail_(usuario, modo);
+  if (!propiedad_(clave)) PropertiesService.getScriptProperties().setProperty(clave, '1');
+}
+
+function accionReenvio_(usuario, datos) {
   var destino = correoDelLector_();
   var propio = !destino || usuario.email === destino;
   var salida = {
     destino: destino, propio: propio,
     dominios: REMITENTES_BANCOS.dominios.slice(), palabras: REMITENTES_BANCOS.palabrasAsunto.slice(),
-    codigo: '', ultimoAviso: ''
+    codigo: '', ultimoAviso: '', configurado: !!propiedad_(claveConexionGmail_(usuario, 'filtro'))
   };
   if (propio) return salida;
-  try {
-    var c = codigoDeReenvio_(usuario.email);
-    if (c) { salida.codigo = c.codigo; salida.fechaCodigo = Utilities.formatDate(c.fecha, ZONA_HORARIA, 'yyyy-MM-dd HH:mm'); }
-  } catch (err) { console.warn('FinFamily reenvío: no se pudo buscar el código: ' + err); }
+  if (datos.configurado === true) {
+    recordarConexionGmail_(usuario, 'filtro');
+    salida.configurado = true;
+  }
   // ¿Ya llegan sus avisos? El último consumo leído del correo a su nombre.
   try {
     var n = normalizar(usuario.nombre);
@@ -457,6 +466,16 @@ function accionReenvio_(usuario) {
       if (normalizar(p.responsable) === n && String(p.fechaCorreo || '') > salida.ultimoAviso) salida.ultimoAviso = String(p.fechaCorreo || '');
     });
   } catch (err) { /* sin hoja aún */ }
+  if (salida.configurado) return salida;
+  if (salida.ultimoAviso) {
+    recordarConexionGmail_(usuario, 'filtro');
+    salida.configurado = true;
+    return salida;
+  }
+  try {
+    var c = codigoDeReenvio_(usuario.email);
+    if (c) { salida.codigo = c.codigo; salida.fechaCodigo = Utilities.formatDate(c.fecha, ZONA_HORARIA, 'yyyy-MM-dd HH:mm'); }
+  } catch (err) { console.warn('FinFamily reenvío: no se pudo buscar el código: ' + err); }
   return salida;
 }
 
@@ -794,7 +813,8 @@ function accionInicio_(usuario, datos) {
     totalPorPagar: Math.round(totalPorPagar * 100) / 100,
     pendientes: contarPendientes_(usuario),
     puedeBuscarCompras: puedeBuscarCompras_(usuario),
-    gmailPersonal: { bancos: BANCOS_CORREO.map(function (b) { return { banco: b.banco, dominios: b.dominios }; }),
+    gmailPersonal: { configurado: !!propiedad_(claveConexionGmail_(usuario, 'personal')),
+      bancos: BANCOS_CORREO.map(function (b) { return { banco: b.banco, dominios: b.dominios }; }),
       palabras: PALABRAS_CONSUMO, rechazos: PALABRAS_NO_CONSUMO },
     bolsas: bolsas,
     proyeccionPersonal: p ? proyectarGastoPersonal(p.sobrantesDelCierreAnterior, usuario.nombre, consumos, hoy) : null
@@ -3444,6 +3464,10 @@ function accionImportarComprasGmail_(usuario, datos) {
   if (!Array.isArray(datos.compras) || datos.compras.length > 35) {
     throw errorApp_('datos_invalidos', 'El lote de compras no es válido.');
   }
+  if (!datos.compras.length) {
+    recordarConexionGmail_(usuario, 'personal');
+    return { agregados: 0, omitidos: 0 };
+  }
   var hoy = hoyServidor_();
   var catalogo = leerCatalogo_();
   var tarjetas = leerDatosTarjetas_();
@@ -3478,6 +3502,7 @@ function accionImportarComprasGmail_(usuario, datos) {
     });
     if (unicas.length) hoja.getRange(hoja.getLastRow() + 1, 1, unicas.length, COLUMNAS_POR_CONFIRMAR.length).setValues(unicas);
     SpreadsheetApp.flush();
+    recordarConexionGmail_(usuario, 'personal');
     return { agregados: unicas.length, omitidos: datos.compras.length - nuevas.length };
   } finally {
     candado.releaseLock();
