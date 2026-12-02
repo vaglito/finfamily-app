@@ -379,6 +379,8 @@ body.sin-sesion::before { display: none; }
 .hero-sobrantes li { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
 .hero-sobrantes li > span:not(.avatar) { overflow-wrap: anywhere; }
 .hero-sobrantes strong { white-space: nowrap; }
+.hero-cierre-personal { margin-top: 8px; }
+.hero-cierre-personal .hero-etq { margin: 0; }
 .hero .avatar { box-shadow: 0 0 0 2px var(--marca); background: rgba(255, 255, 255, 0.22); color: #FFFFFF; }
 .hero .avatar.av-b { background: var(--vivo); color: var(--marca-2); }
 

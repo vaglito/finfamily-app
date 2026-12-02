@@ -22,7 +22,7 @@ const METAS = [{ concepto: 'Ahorro Viaje', acumulado: 600 }, { concepto: 'Fondo 
 function tc(tarjeta, fechaGasto, pago, monto, origen) { return { tarjeta, fecha: fechaGasto, pago, monto, origen: origen || '' }; }
 function hormiga(fechaGasto, monto, origen) { return { tarjeta: 'HORMIGA', fecha: fechaGasto, pago: '', monto, origen: origen || '' }; }
 
-test('proyección personal distingue compras por fecha de pago, gastos diarios y cuotas', () => {
+test('la proyección diaria usa solo el saldo del cierre anterior y los gastos personales directos', () => {
   const personal = 'P:PersonaA';
   const consumo = (mes, monto, concepto = 'Transporte') => ({
     ...hormiga(mes + '-05', monto, personal), concepto,
@@ -37,14 +37,14 @@ test('proyección personal distingue compras por fecha de pago, gastos diarios y
     { ...tc('SIP', '2028-10-29', '2028-11-30', 80, personal), concepto: 'Regalos', descripcion: 'Compra · cuota 1/2' },
     { ...tc('SIP', '2028-10-29', '2028-12-31', 80, personal), concepto: 'Regalos', descripcion: 'Compra · cuota 2/2' },
   ];
-  const bolsas = L.calcularBolsas([{ clave: '2029-01', saldoHoja: 120, saldoExcluyeFuera: true }],
-    consumos, PERSONAS, [], '2029-01', '2029-01');
-  assert.deepEqual(L.proyectarGastoPersonal(bolsas, 'PersonaA', consumos, '2029-01-12'), {
-    saldo: 30, saldoEstimado: -10, limiteDiario: 1.50,
+  const sobrantes = [{ nombre: 'PersonaA Ejemplo', saldo: 60 }, { nombre: 'PersonaB', saldo: 0 }];
+  assert.deepEqual(L.proyectarGastoPersonal(sobrantes, 'PersonaA', consumos, '2029-01-12'), {
+    saldo: 50, saldoEstimado: -10, limiteDiario: 2.50,
   });
-  assert.deepEqual(L.proyectarGastoPersonal(bolsas, 'PersonaB', [], '2029-01-31'), {
-    saldo: 60, saldoEstimado: null, limiteDiario: 60,
+  assert.deepEqual(L.proyectarGastoPersonal(sobrantes, 'PersonaB', [], '2029-01-31'), {
+    saldo: 0, saldoEstimado: null, limiteDiario: 0,
   });
+  assert.equal(L.proyectarGastoPersonal([], 'PersonaA', consumos, '2029-01-12'), null);
 });
 
 // ---------- sufijos de _id_form ----------

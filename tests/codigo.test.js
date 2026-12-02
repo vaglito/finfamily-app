@@ -384,7 +384,7 @@ test('version: informa la lista de acciones; inicio y config traen la versión i
     new HojaFalsa('Configuración', [['Conceptos de Gasto', 'Responsable'], ['Limpieza', 'PersonaB']])]) });
   const r = m.llamar('version', {});
   assert.equal(r.ok, true);
-  assert.equal(r.datos.version, '1.33.0');
+  assert.equal(r.datos.version, '1.34.0');
   for (const a of ['desmarcarPagado', 'editarPresupuesto', 'ahorros', 'version', 'marcarPagado', 'inicio',
     'pendientes', 'confirmarPendiente', 'descartarPendiente', 'ajustesAvisos', 'guardarAjustesAvisos', 'datosTarjetas', 'guardarDatosTarjeta']) {
     assert.ok(r.datos.acciones.includes(a), 'falta la acción ' + a);
@@ -395,10 +395,10 @@ test('version: informa la lista de acciones; inicio y config traen la versión i
 
 test('el presupuesto elige el año, navega entre años y conserva los ahorros anteriores', () => {
   const anterior = new HojaFalsa('PRESUPUESTO 2028', [
-    ['Concepto / Categoría', 'dic-28'], ['TOTAL INGRESOS', 1000], ['Agua', 30],
+    ['Concepto / Categoría', 'dic-28', 'nov-28'], ['TOTAL INGRESOS', 1000, 800], ['Agua', 30],
     ['Ahorro Casa', 50], ['TOTAL GASTOS', 30], ['TOTAL AHORROS', 50],
     ['RESTANTE', 920], ['RESTANTE INDIVIDUAL', 460], ['GASTO PERSONAL - PersonaA', 460],
-    ['SOBRANTE - PersonaA', 0], ['SOBRANTE – PersonaB', 335],
+    ['SOBRANTE - PersonaA', 0, 150], ['SOBRANTE – PersonaB', 335, 220],
   ]);
   const siguiente = new HojaFalsa('PRESUPUESTO 2029', [
     ['Concepto / Categoría', 'ene-29'], ['TOTAL INGRESOS', 1100], ['Agua', 40],
@@ -410,15 +410,21 @@ test('el presupuesto elige el año, navega entre años y conserva los ahorros an
   assert.equal(inicio.presupuesto.saldo, 920);
   assert.equal(inicio.presupuesto.saldoPersonal, 460);
   assert.equal(inicio.bolsas.comun.saldo, 920);
-  assert.deepEqual(inicio.proyeccionPersonal, { saldo: 460, saldoEstimado: null, limiteDiario: 15.33 });
+  assert.deepEqual(inicio.proyeccionPersonal, { saldo: 150, saldoEstimado: null, limiteDiario: 5 });
+  assert.deepEqual(m.llamar('presupuesto', { mes: '2028-12' }).datos.sobrantesDelCierreAnterior, [
+    { nombre: 'PersonaA', saldo: 150 }, { nombre: 'PersonaB', saldo: 220 },
+  ]);
   assert.deepEqual(m.llamar('presupuesto', { mes: '2028-12' }).datos.sobrantesPersonales, [
     { nombre: 'PersonaA', saldo: 0 }, { nombre: 'PersonaB', saldo: 335 },
   ]);
   const enero = m.llamar('presupuesto', { mes: '2029-01' }).datos;
+  assert.deepEqual(enero.sobrantesDelCierreAnterior, [
+    { nombre: 'PersonaA', saldo: 0 }, { nombre: 'PersonaB', saldo: 335 },
+  ]);
   assert.deepEqual(enero.sobrantesPersonales, [{ nombre: 'PersonaA', saldo: -12.5 }]);
   assert.equal(enero.totales.saldo, 1000);
   assert.equal(enero.filas.find(f => f.concepto === 'Agua').monto, 40);
-  assert.deepEqual(enero.meses.map(mes => mes.clave), ['2028-12', '2029-01']);
+  assert.deepEqual(enero.meses.map(mes => mes.clave), ['2028-11', '2028-12', '2029-01']);
   assert.equal(m.llamar('ahorros', { mes: '2029-01' }).datos.metas[0].acumulado, 110);
   const editado = m.llamar('editarPresupuesto', {
     idCliente: ID, mes: '2029-01', fila: 3, concepto: 'Agua', montoAnterior: 40, monto: 41,

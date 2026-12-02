@@ -3282,11 +3282,12 @@ function alcanceSobrante(bolsas, nombre, gasto) {
   return { nombre: persona.nombre, de: de, queda: queda, alcanza: queda >= 0, falta: queda < 0 ? Math.round(-queda * 100) / 100 : 0 };
 }
 
-function proyectarGastoPersonal(bolsas, nombre, consumos, hoy) {
+function proyectarGastoPersonal(sobrantes, nombre, consumos, hoy) {
   var mes = hoy.slice(0, 7);
   var clave = normalizar(nombre);
-  var plan = (bolsas && bolsas.proximos || []).find(function (p) { return p.mes === mes; });
-  var persona = plan && plan.personas.find(function (p) { return normalizar(p.nombre) === clave; });
+  var lista = sobrantes || [];
+  var alternativas = lista.filter(function (p) { return normalizar(p.nombre).split(' ')[0] === clave.split(' ')[0]; });
+  var persona = lista.find(function (p) { return normalizar(p.nombre) === clave; }) || (alternativas.length === 1 ? alternativas[0] : null);
   if (!persona) return null;
 
   var partes = hoy.split('-').map(Number);
@@ -3297,11 +3298,11 @@ function proyectarGastoPersonal(bolsas, nombre, consumos, hoy) {
   var directo = 0;
   (consumos || []).forEach(function (c) {
     var origen = partesOrigen(c.origen);
-    var fechaMes = mesDeGasto(c);
+    var fechaMes = String(c.fecha || '').slice(0, 7);
     var monto = aCentavos_(c.monto);
-    if (origen.tipo !== 'P' || normalizar(origen.nombre) !== clave || monto <= 0 ||
+    if (c.tarjeta !== 'HORMIGA' || origen.tipo !== 'P' || normalizar(origen.nombre) !== clave || monto <= 0 ||
         fechaMes < inicioHistorial || fechaMes > mes || c.fecha > hoy) return;
-    if (fechaMes === mes && c.tarjeta === 'HORMIGA') directo += monto;
+    if (fechaMes === mes) directo += monto;
     var concepto = normalizar(c.concepto);
     if (!concepto || numeroDeCuota(c.descripcion)) return;
     if (fechaMes === mes) {
@@ -3313,7 +3314,7 @@ function proyectarGastoPersonal(bolsas, nombre, consumos, hoy) {
     }
   });
 
-  var disponible = aCentavos_(persona.queda) - directo;
+  var disponible = aCentavos_(persona.saldo) - directo;
   var esperado = 0;
   var hayRecurrencia = false;
   historial.forEach(function (meses, concepto) {

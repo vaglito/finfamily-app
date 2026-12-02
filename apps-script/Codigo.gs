@@ -26,7 +26,7 @@
  *   FINFAMILY_ICONOS               ícono elegido para cada tipo de gasto (motor 1.5.1).
  */
 
-var VERSION = '1.33.0';
+var VERSION = '1.34.0';
 var ZONA_HORARIA = 'America/Lima';
 var DIAS_AVISO = 3;
 var SEGUNDOS_CACHE_TOKEN = 300;
@@ -668,12 +668,17 @@ function presupuestoEnHistorial_(historial, mes) {
   return leerPresupuesto(d.display, d.valores, mes, d.notas);
 }
 
-function leerPresupuestoDelMes_(claveMes) {
+function leerPresupuestoDelMes_(claveMes, conCierreAnterior) {
   var historial = historialPresupuesto_(true);
   var p = presupuestoEnHistorial_(historial, claveMes);
-  if (p) p.meses = Object.keys(historial).sort().map(function (clave) {
+  if (!p) return null;
+  p.meses = Object.keys(historial).sort().map(function (clave) {
     return { clave: clave, etiqueta: claveAEtiqueta(clave) };
   });
+  if (conCierreAnterior) {
+    var anterior = presupuestoEnHistorial_(historial, sumarMesesClave_(claveMes, -1));
+    p.sobrantesDelCierreAnterior = anterior ? anterior.sobrantesPersonales : [];
+  }
   return p;
 }
 
@@ -768,7 +773,7 @@ function sinConsumos_(tarjeta) {
 function accionInicio_(usuario, datos) {
   var hoy = resolverHoy_(datos.hoy);
   var mes = hoy.slice(0, 7);
-  var p = leerPresupuestoDelMes_(mes);
+  var p = leerPresupuestoDelMes_(mes, true);
   var consumos = leerTodosLosConsumos_();
   var resumen = resumenTarjetas(consumos, hoy, false, leerCatalogo_());
   var bolsas = null;
@@ -791,7 +796,7 @@ function accionInicio_(usuario, datos) {
     gmailPersonal: { bancos: BANCOS_CORREO.map(function (b) { return { banco: b.banco, dominios: b.dominios }; }),
       palabras: PALABRAS_CONSUMO, rechazos: PALABRAS_NO_CONSUMO },
     bolsas: bolsas,
-    proyeccionPersonal: p && p.totales.ingresos > 0 ? proyectarGastoPersonal(bolsas, usuario.nombre, consumos, hoy) : null
+    proyeccionPersonal: p ? proyectarGastoPersonal(p.sobrantesDelCierreAnterior, usuario.nombre, consumos, hoy) : null
   };
 }
 
@@ -802,7 +807,7 @@ function accionTarjetas_(usuario, datos) {
 
 function accionPresupuesto_(usuario, datos) {
   var mes = mesValido_(datos.mes);
-  var p = leerPresupuestoDelMes_(mes);
+  var p = leerPresupuestoDelMes_(mes, true);
   if (!p) throw errorApp_('datos_invalidos', 'Ese mes no está en el presupuesto.');
   anotarConceptosEnFilas_(p.filas);
   return p;

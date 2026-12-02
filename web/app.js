@@ -7,7 +7,7 @@ import { API_URL } from './config.js';
 // La app aparte para registrar gastos (gasto.html) usa este mismo código en modo "gasto".
 const SOLO_GASTO = document.documentElement.dataset.app === 'gasto';
 // Versión de esta copia de la app: se sube junto con la de sw.js en cada publicación (ver revisarVersionPublicada).
-const VERSION_APP = 'finfamily-v196';
+const VERSION_APP = 'finfamily-v197';
 // Gasto rápido en computadora: abre la misma pantalla "Nuevo gasto" de la app (pedido del usuario, v151).
 // Solo en una computadora de verdad (mouse, sin pantalla táctil) y nunca en la app instalada: en el celular, aunque
 // sea ancho o esté en modo escritorio, gasto.html se queda para poder instalarse como app de gastos rápidos.
@@ -3629,14 +3629,14 @@ async function vistaInicio() {
   if (esHoy && d.proyeccionPersonal) {
     const { saldo, saldoEstimado, limiteDiario } = d.proyeccionPersonal;
     const falta = (saldoEstimado ?? saldo) < 0;
-    const detalle = saldo < 0 ? `Ya faltan ${soles(-saldo)} en tu sobrante personal.`
-      : saldoEstimado === null ? 'Aún faltan meses de historial para estimar cómo cerrarás.'
+    const detalle = saldo < 0 ? `Superaste el sobrante del mes anterior por ${soles(-saldo)}.`
+      : saldoEstimado === null ? `Te quedan ${soles(saldo)} del cierre anterior.`
       : saldoEstimado < 0 ? `Si mantienes tus gastos habituales, te faltarían ${soles(-saldoEstimado)} al cierre.`
       : saldoEstimado === 0 ? 'Con tus gastos habituales, cerrarías el mes en cero.'
       : `Con tus gastos habituales, te quedarían ${soles(saldoEstimado)} al cierre.`;
     raiz.append(h('section', { class: 'avisos-pres', 'aria-label': 'Gasto personal' },
       h('div', { class: 'aviso-fila' + (falta ? ' vencida' : '') }, icono(falta ? 'alerta' : 'billetera'),
-        h('span', {}, h('strong', {}, 'Límite diario de gasto personal'), h('small', {}, detalle)),
+        h('span', {}, h('strong', {}, 'Límite diario con tu sobrante anterior'), h('small', {}, detalle)),
         h('strong', { class: 'aviso-monto' }, `${soles(limiteDiario)} al día`))));
   }
   if (esHoy && motorLector() && emailSesion()) {
@@ -4446,7 +4446,7 @@ async function abrirAlCobrar(mes) {
   const tot = rp?.datos?.totales;
   if (!tot) { avisar(`Todavía no hay datos de ${nombreMesClave(mes) || 'ese mes'}`); return; }
   const bolsas = motorBolsas() && mes === mesActual() ? bolsasGuardadas() : null;
-  const n = Math.max(1, (bolsas?.personas || []).length || responsables().length || 2);
+  const sobrantes = rp.datos.sobrantesPersonales || [];
   const ingresos = Number(tot.ingresos) || 0;
   // Las líneas "TC …" del presupuesto suman lo que se paga este mes (por fecha de pago).
   const tarjetas = (rp.datos.filas || []).filter((f) => f.seccion === 'gastos' && /^TC\s/i.test(f.concepto || ''))
@@ -4489,9 +4489,9 @@ async function abrirAlCobrar(mes) {
     porPagar.length ? h('ul', { class: 'cobro-tarjetas' }, porPagar.map((x, i) => h('li', { style: `--i: ${i}` },
       chipTC(x.id, 'mini'), h('span', {}, nombreTC(x.id), h('small', { class: 'suave' }, x.vence ? `vence ${fechaCorta(x.vence)}` : '')),
       h('strong', {}, soles(x.monto))))) : null,
-    h('p', { class: 'cobro-nota' + (falta ? ' mal' : '') }, falta
-      ? `Este mes falta ${soles(Math.abs(queda))}: revisen qué gasto pueden mover o de qué ahorro sale.`
-      : `${soles(queda / n)} para cada uno pasa a "En mano" en ${siguiente}.`),
+    falta ? h('p', { class: 'cobro-nota mal' }, `Este mes falta ${soles(Math.abs(queda))}.`) : null,
+    sobrantes.length ? h('p', { class: 'cobro-nota' },
+      `Previsto para gastar en ${siguiente}: ${sobrantes.map(p => `${p.nombre} ${soles(p.saldo)}`).join(' · ')}.`) : null,
     h('div', { class: 'acciones modal-acciones' }, h('button', { type: 'button', class: 'boton primario', onclick: cerrar }, 'Listo'))));
   document.body.append(dlg);
   dlg.showModal();
@@ -8000,11 +8000,17 @@ async function vistaPresupuesto() {
     })();
   }
   const sinIngresos = !(tot.ingresos > 0);
-  const sobrantes = d.sobrantesPersonales || [];
-  const saldosPersonales = sobrantes.length
-    ? h('ul', { class: 'hero-personal hero-sobrantes', 'aria-label': 'Sobrante de cada persona' }, sobrantes.map(({ nombre, saldo }) =>
-      h('li', {}, avatar(nombre, 'mini'), h('span', {}, nombre), h('strong', {}, soles(saldo)))))
-    : null;
+  const listaSobrantes = (titulo, sobrantes) => sobrantes?.length ? h('div', { class: 'hero-cierre-personal' },
+    h('p', { class: 'hero-etq' }, titulo),
+    h('ul', { class: 'hero-personal hero-sobrantes', 'aria-label': titulo }, sobrantes.map(({ nombre, saldo }) =>
+      h('li', {}, avatar(nombre, 'mini'), h('span', {}, nombre), h('strong', {}, soles(saldo)))))) : null;
+  const cierreAnterior = mesMinuscula(sumarMes(d.mes, -1));
+  const tituloDisponible = d.mes > mesActual() ? `Previsto para gastar · cierre de ${cierreAnterior}`
+    : `Para gastar · cierre de ${cierreAnterior}`;
+  const saldosPersonales = [
+    listaSobrantes(tituloDisponible, d.sobrantesDelCierreAnterior),
+    listaSobrantes(`Sobrante al cierre de ${mesNombre}`, d.sobrantesPersonales)
+  ].filter(Boolean);
   const totTarjetas = (d.filas || []).filter((f) => f.seccion === 'gastos' && f.esTarjeta).reduce((sum, f) => sum + Math.max(0, Number(f.monto) || 0), 0);
   const partesFlujo = [
     { etiqueta: 'Tarjetas', valor: totTarjetas, clase: 'pf-tc' },
@@ -8022,11 +8028,12 @@ async function vistaPresupuesto() {
     sinIngresos
       ? h('div', { class: 'hero-principal' },
         h('p', { class: 'hero-etq' }, `Saldo general de ${mesNombre}`),
-        h('p', { class: 'hero-vacio' }, `${nombreMesClave(d.mes) || 'Este mes'} aún no tiene ingresos cargados.`))
+        h('p', { class: 'hero-vacio' }, `${nombreMesClave(d.mes) || 'Este mes'} aún no tiene ingresos cargados.`),
+        ...saldosPersonales)
       : h('div', { class: 'hero-principal' },
         h('p', { class: 'hero-etq' }, `Saldo general de ${mesNombre}`),
         h('p', { class: 'hero-monto', 'data-rico': '', 'data-contar': String(tot.saldo || 0) }, soles(0)),
-        saldosPersonales,
+        ...saldosPersonales,
         fuera ? h('p', { class: 'hero-nota-hoja', title: 'La hoja cuenta como gasto del mes lo que se pagó con el sobrante de alguien o con un ahorro. Aquí no, porque esa plata ya salió de otro lado.' },
           `En la hoja: ${soles(totHoja.saldo)} (ahí ${soles(fuera)} pagados con sobrantes o ahorros cuentan como gasto)`) : null),
     h('div', { class: 'meses-barras', role: 'group', 'aria-label': 'Lo que sobra o falta cada mes' },
