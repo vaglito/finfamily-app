@@ -26,7 +26,7 @@
  *   FINFAMILY_ICONOS               ícono elegido para cada tipo de gasto (motor 1.5.1).
  */
 
-var VERSION = '1.35.0';
+var VERSION = '1.36.0';
 var ZONA_HORARIA = 'America/Lima';
 var DIAS_AVISO = 3;
 var SEGUNDOS_CACHE_TOKEN = 300;
@@ -76,7 +76,7 @@ var ACCIONES = ['inicio', 'tarjetas', 'presupuesto', 'config', 'registrar', 'mar
   'datosTarjetas', 'guardarDatosTarjeta',
   'agregarTarjeta', 'editarTarjeta', 'quitarTarjeta', 'restaurarTarjeta',
   'agregarConcepto', 'renombrarConcepto', 'quitarConcepto',
-  'usuarios', 'agregarUsuario', 'quitarUsuario',
+  'usuarios', 'agregarUsuario', 'quitarUsuario', 'guardarFotoPresupuesto',
   'lineasPresupuesto', 'agregarLinea', 'renombrarLinea', 'quitarLinea', 'asignarConceptos', 'editarLineaMeses',
   'guardarIconoConcepto', 'bolsas', 'debitos', 'guardarDebito', 'pasarEfectivoADebito', 'metaAnual', 'guardarMetaAnual', 'apartados', 'guardarApartado'];
 
@@ -145,6 +145,7 @@ function doPost(e) {
       case 'tarjetas': resultado = accionTarjetas_(usuario, datos); break;
       case 'presupuesto': resultado = accionPresupuesto_(usuario, datos); break;
       case 'config': resultado = accionConfig_(usuario, datos); break;
+      case 'guardarFotoPresupuesto': resultado = accionGuardarFotoPresupuesto_(usuario, datos); break;
       case 'registrar': resultado = accionRegistrar_(usuario, datos); break;
       case 'marcarPagado': resultado = accionMarcarPagado_(usuario, datos); break;
       case 'marcarFijo': resultado = accionMarcarFijo_(usuario, datos); break;
@@ -810,7 +811,49 @@ function accionPresupuesto_(usuario, datos) {
   var p = leerPresupuestoDelMes_(mes, true);
   if (!p) throw errorApp_('datos_invalidos', 'Ese mes no está en el presupuesto.');
   anotarConceptosEnFilas_(p.filas);
+  p.fotosDeSobrantes = fotosDeSobrantes_(p.sobrantesPersonales.concat(p.sobrantesDelCierreAnterior));
   return p;
+}
+
+function claveFotoPresupuesto_(email) {
+  return 'FINFAMILY_FOTO_PRESUPUESTO_' + hashHex_(email);
+}
+
+function accionGuardarFotoPresupuesto_(usuario, datos) {
+  if (typeof datos.compartir !== 'boolean') throw errorApp_('datos_invalidos', 'Indica si quieres mostrar tu foto.');
+  var propiedades = PropertiesService.getScriptProperties();
+  var clave = claveFotoPresupuesto_(usuario.email);
+  if (!datos.compartir) {
+    propiedades.deleteProperty(clave);
+    return { compartida: false };
+  }
+  var foto = datos.foto;
+  if (typeof foto !== 'string' || foto.length > 1024 || !/^https:\/\/lh\d+\.googleusercontent\.com\/[\w./~%+=-]+$/.test(foto)) {
+    throw errorApp_('datos_invalidos', 'No se encontró una foto de Google válida para tu cuenta.');
+  }
+  propiedades.setProperty(clave, foto);
+  return { compartida: true };
+}
+
+function fotosDeSobrantes_(sobrantes) {
+  var nombres = Array.from(new Set(sobrantes.map(function (p) { return p.nombre; })));
+  var fotos = Object.create(null);
+  if (!nombres.length) return fotos;
+  var usuarios = leerUsuarios_();
+  var correos = Object.keys(usuarios);
+  nombres.forEach(function (nombre) {
+    var clave = normalizar(nombre);
+    var email = correos.find(function (c) { return normalizar(usuarios[c].nombre) === clave; });
+    if (!email) {
+      var alternativas = correos.filter(function (c) {
+        return normalizar(usuarios[c].nombre).split(' ')[0] === clave.split(' ')[0];
+      });
+      if (alternativas.length === 1) email = alternativas[0];
+    }
+    var foto = email && propiedad_(claveFotoPresupuesto_(email));
+    if (foto) fotos[nombre] = foto;
+  });
+  return fotos;
 }
 
 function mesValido_(mes) {
@@ -837,6 +880,7 @@ function accionConfig_(usuario) {
   return {
     version: VERSION,
     usuario: usuario,
+    fotoPresupuestoCompartida: !!propiedad_(claveFotoPresupuesto_(usuario.email)),
     conceptos: conf.conceptos,
     responsables: responsables,
     medios: mediosDesde(leerCatalogo_()),

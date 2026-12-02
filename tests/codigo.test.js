@@ -387,7 +387,7 @@ test('version: informa la lista de acciones; inicio y config traen la versión i
     new HojaFalsa('Configuración', [['Conceptos de Gasto', 'Responsable'], ['Limpieza', 'PersonaB']])]) });
   const r = m.llamar('version', {});
   assert.equal(r.ok, true);
-  assert.equal(r.datos.version, '1.35.0');
+  assert.equal(r.datos.version, '1.36.0');
   for (const a of ['desmarcarPagado', 'editarPresupuesto', 'ahorros', 'version', 'marcarPagado', 'inicio',
     'pendientes', 'confirmarPendiente', 'descartarPendiente', 'ajustesAvisos', 'guardarAjustesAvisos', 'datosTarjetas', 'guardarDatosTarjeta']) {
     assert.ok(r.datos.acciones.includes(a), 'falta la acción ' + a);
@@ -435,6 +435,25 @@ test('el presupuesto elige el año, navega entre años y conserva los ahorros an
   assert.equal(editado.ok, true);
   assert.equal(siguiente.valores[2][1], 41);
   assert.equal(anterior.valores[2][1], 30);
+});
+
+test('el presupuesto solo muestra la foto que cada cuenta decidió compartir y permite quitarla', () => {
+  const cierre = new HojaFalsa('PRESUPUESTO 2028', [
+    ['Concepto / Categoría', 'dic-28'], ['TOTAL INGRESOS', 500], ['TOTAL GASTOS', 100],
+    ['RESTANTE', 400], ['SOBRANTE - PersonaA', 150], ['SOBRANTE - PersonaB', 175],
+  ]);
+  const m = crearMotor({ hojas: hojasDeConsumos().concat([cierre, hojaConfig()]) });
+  const consultar = () => m.llamar('presupuesto', { mes: '2028-12' }).datos.fotosDeSobrantes;
+  const foto = 'https://lh3.googleusercontent.com/a/foto-de-prueba=s96-c';
+  assert.deepEqual(consultar(), {});
+  assert.equal(m.llamar('guardarFotoPresupuesto', { compartir: true, foto: 'https://ejemplo.test/foto' }, TOKEN_PERSONA_B).ok, false);
+  assert.deepEqual(m.llamar('guardarFotoPresupuesto', { compartir: true, foto, nombre: 'PersonaA' }, TOKEN_PERSONA_B).datos, { compartida: true });
+  assert.deepEqual(consultar(), { PersonaB: foto });
+  assert.equal(m.llamar('presupuesto', { mes: '2028-12' }, 'token-extrano').ok, false);
+  assert.equal(m.llamar('config', {}, TOKEN_PERSONA_B).datos.fotoPresupuestoCompartida, true);
+  assert.equal(m.llamar('config', {}, TOKEN_PERSONA_A).datos.fotoPresupuestoCompartida, false);
+  assert.deepEqual(m.llamar('guardarFotoPresupuesto', { compartir: false }, TOKEN_PERSONA_B).datos, { compartida: false });
+  assert.deepEqual(consultar(), {});
 });
 
 test('la lista ACCIONES coincide con las acciones que atiende doPost', () => {

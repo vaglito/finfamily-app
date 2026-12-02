@@ -7,7 +7,7 @@ import { API_URL } from './config.js';
 // La app aparte para registrar gastos (gasto.html) usa este mismo código en modo "gasto".
 const SOLO_GASTO = document.documentElement.dataset.app === 'gasto';
 // Versión de esta copia de la app: se sube junto con la de sw.js en cada publicación (ver revisarVersionPublicada).
-const VERSION_APP = 'finfamily-v200';
+const VERSION_APP = 'finfamily-v201';
 // Gasto rápido en computadora: abre la misma pantalla "Nuevo gasto" de la app (pedido del usuario, v151).
 // Solo en una computadora de verdad (mouse, sin pantalla táctil) y nunca en la app instalada: en el celular, aunque
 // sea ancho o esté en modo escritorio, gasto.html se queda para poder instalarse como app de gastos rápidos.
@@ -659,11 +659,11 @@ function ponerFoto(el, foto) {
   img.addEventListener('error', () => img.remove()); // si no carga, queda la inicial
   el.append(img);
 }
-function avatar(nombre, extra = '') {
+function avatar(nombre, extra = '', fotoCompartida = '') {
   const n = String(nombre || '').trim();
   const el = h('span', { class: `avatar av-${normalizar(n).charAt(0) || 'x'} ${extra}`.trim(), title: n || null, 'aria-hidden': 'true' },
     (n.charAt(0) || '?').toUpperCase());
-  ponerFoto(el, fotoDe(n));
+  ponerFoto(el, fotoDe(n) || fotoCompartida);
   return el;
 }
 
@@ -6311,6 +6311,30 @@ function filaConfig(titulo, detalle, control) {
     control || null);
 }
 
+function filaFotoPresupuesto() {
+  const email = emailSesion();
+  const control = h('span', {});
+  const fila = filaConfig('Mostrar mi foto en Presupuesto', 'La verá la otra persona del presupuesto. Puedes quitarla cuando quieras.', control);
+  cargarRapido('config', {}, 'config').then(({ datos }) => {
+    if (email !== emailSesion()) return;
+    const boton = interruptor(!!datos.fotoPresupuestoCompartida, 'Mostrar mi foto en Presupuesto', async (compartir) => {
+      const foto = compartir ? api.fotoGuardada() : '';
+      boton.disabled = true;
+      try {
+        if (compartir && !foto) throw new Error('Vuelve a entrar con Google para cargar tu foto.');
+        await llamarApi('guardarFotoPresupuesto', { compartir, foto }, { email });
+        borrarCaches(['config', 'presupuesto']);
+        avisar(compartir ? 'Tu foto aparecerá en Presupuesto.' : 'Quitaste tu foto compartida.', 'ok');
+      } catch (err) {
+        boton.setAttribute('aria-checked', String(!compartir));
+        avisar(mensajeError(err, 'No se pudo cambiar la foto.'), 'error');
+      } finally { boton.disabled = false; }
+    });
+    control.replaceChildren(boton);
+  }).catch(() => fila.remove());
+  return fila;
+}
+
 async function versionApp() {
   try {
     const claves = await caches.keys();
@@ -6349,6 +6373,7 @@ async function vistaConfiguracion(seccion) {
   // Privacidad
   const oculto = document.body.classList.contains('montos-ocultos');
   rejilla.append(panel('revelar', 'Privacidad', null,
+    motorDesde(36) && correo ? filaFotoPresupuesto() : null,
     filaConfig('Ocultar montos', 'Los montos se ven como S/ ••••, igual que el número de una tarjeta. Útil si alguien mira tu pantalla.',
       interruptor(oculto, 'Ocultar montos', (v) => {
         document.body.classList.toggle('montos-ocultos', v);
@@ -8036,7 +8061,7 @@ async function vistaPresupuesto() {
   const listaSobrantes = (titulo, sobrantes) => sobrantes?.length ? h('div', { class: 'hero-cierre-personal' },
     h('p', { class: 'hero-etq' }, titulo),
     h('ul', { class: 'hero-personal hero-sobrantes', 'aria-label': titulo }, sobrantes.map(({ nombre, saldo }) =>
-      h('li', {}, avatar(nombre, 'mini'), h('span', {}, nombre), h('strong', {}, soles(saldo)))))) : null;
+      h('li', {}, avatar(nombre, 'mini', d.fotosDeSobrantes?.[nombre]), h('span', {}, nombre), h('strong', {}, soles(saldo)))))) : null;
   const cierreAnterior = mesMinuscula(sumarMes(d.mes, -1));
   const tituloDisponible = d.mes > mesActual() ? `Previsto para gastar · cierre de ${cierreAnterior}`
     : `Para gastar · cierre de ${cierreAnterior}`;
