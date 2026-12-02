@@ -4817,7 +4817,7 @@ input[type="checkbox"]:disabled { opacity: 0.35; cursor: default; }
 @media (max-width: 1023px) {
   /* Cierre, Al cobrar y Cuadrar en una sola fila (tres partes iguales); el mes debajo */
   body .pantalla.inicio .mes-inicio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; }
-  body .pantalla.inicio .mes-inicio > .boton-cierre { min-width: 0; width: 100%; padding: 0 6px; justify-content: center; font-size: 0.82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body .pantalla.inicio .mes-inicio > .boton-cierre { min-width: 0; width: 100%; min-height: 44px; padding: 6px; justify-content: center; gap: 5px; font-size: 0.82rem; line-height: 1.2; white-space: normal; }
   body .pantalla.inicio .mes-inicio > .selector-mes { grid-column: 1 / -1; width: 100%; }
   /* Resumen: el texto a todo lo ancho y el anillo chico en la esquina */
   body .pantalla.inicio .hero { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'principal' 'pagar' 'datos'; position: relative; }
@@ -4826,6 +4826,43 @@ input[type="checkbox"]:disabled { opacity: 0.35; cursor: default; }
   body .pantalla.inicio .hero > .anillo .anillo-texto span { font-size: 0.68rem; }
   body .pantalla.inicio .hero .hero-principal > .hero-etq, body .pantalla.inicio .hero .hero-principal > .hero-monto { padding-right: 84px; }
   body .pantalla.inicio .hero .hp-lista { flex-wrap: wrap; gap: 10px 22px; }
+}
+@media (max-width: 600px) {
+  html { scroll-padding-bottom: calc(var(--alto-nav) + env(safe-area-inset-bottom) + 12px); }
+  body .pantalla.inicio > .cabecera-fila { padding-right: 0; }
+  body .pantalla.inicio .mes-inicio > .boton-cierre .icono { flex: none; width: 15px; height: 15px; }
+  body .pantalla.inicio .mes-inicio > .boton-cierre .icono svg { width: 15px; height: 15px; }
+  body .pantalla.inicio .hero { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'principal anillo' 'pagar pagar' 'datos datos'; gap: 12px; padding: 16px; }
+  body .pantalla.inicio .hero > .anillo { position: relative; inset: auto; width: 64px; height: 64px; }
+  body .pantalla.inicio .hero .hero-principal > .hero-etq { padding: 0; }
+  body .pantalla.inicio .hero .hero-principal > .hero-monto { padding: 0; margin: 4px 0 0; font-size: clamp(1.65rem, 7vw, 2.45rem); white-space: normal; }
+  body .pantalla.inicio .hero .hero-pagar { padding: 10px 12px; gap: 5px; border-radius: 14px; }
+  body .pantalla.inicio .hero .hero-pagar-cab { font-size: 0.9rem; }
+  body .pantalla.inicio .hero .hero-pagar-monto { font-size: clamp(1.35rem, 5.5vw, 1.8rem); white-space: normal; }
+  body .pantalla.inicio .hero .hero-pagar-pie { font-size: 0.78rem; }
+  body .pantalla.inicio .hero .hero-pagar > .hero-leyenda { display: none; }
+  body .pantalla.inicio .hero .hero-datos { gap: 7px; }
+  body .pantalla.inicio .hero .hero-datos li { min-width: 0; padding: 8px 9px; row-gap: 4px; }
+  body .pantalla.inicio .hero .hero-datos strong { font-size: 1rem; white-space: normal; }
+  body .barra-nav {
+    inset: auto 0 0;
+    height: calc(var(--alto-nav) + env(safe-area-inset-bottom));
+    padding: 0 max(6px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(6px, env(safe-area-inset-left));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    background: var(--fondo);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-radius: 0;
+    border: 0;
+    border-top: 1px solid var(--borde);
+    box-shadow: none;
+  }
+  body .barra-nav a { min-width: 0; padding: 0 2px; text-align: center; color: var(--tinta-2); }
+  body .barra-nav a[aria-current="page"] { color: var(--marca-tinta); }
+  body .barra-nav a.central .icono { width: 44px; height: 44px; margin-top: 0; border-radius: 14px; }
+}
+@media (max-width: 360px) {
+  body .pantalla.inicio .mes-inicio > .boton-cierre .icono { display: none; }
 }
 @media (max-width: 1023px) {
   /* Aviso de consumos por confirmar: el texto primero; "Revisar" queda como flecha */
