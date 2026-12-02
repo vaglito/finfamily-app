@@ -2,7 +2,7 @@
 // La API (Apps Script) y Google están en otros dominios: esas peticiones no se tocan
 // y van directo a la red. Cambia VERSION al publicar cambios.
 
-const VERSION = 'finfamily-v193';
+const VERSION = 'finfamily-v195';
 const CASCARON = [
   './',
   './index.html',
@@ -16,6 +16,7 @@ const CASCARON = [
   './estilos.css',
   './config.js',
   './api.js',
+  './gmail.js',
   './cola.js',
   './app.js',
   './manifest.webmanifest',

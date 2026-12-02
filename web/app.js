@@ -1,12 +1,13 @@
 // FinFamily: pantallas, navegación por hash y sincronización.
 import * as api from './api.js';
 import * as cola from './cola.js';
+import { buscarEnMiGmail } from './gmail.js';
 import { API_URL } from './config.js';
 
 // La app aparte para registrar gastos (gasto.html) usa este mismo código en modo "gasto".
 const SOLO_GASTO = document.documentElement.dataset.app === 'gasto';
 // Versión de esta copia de la app: se sube junto con la de sw.js en cada publicación (ver revisarVersionPublicada).
-const VERSION_APP = 'finfamily-v193';
+const VERSION_APP = 'finfamily-v195';
 // Gasto rápido en computadora: abre la misma pantalla "Nuevo gasto" de la app (pedido del usuario, v151).
 // Solo en una computadora de verdad (mouse, sin pantalla táctil) y nunca en la app instalada: en el celular, aunque
 // sea ancho o esté en modo escritorio, gasto.html se queda para poder instalarse como app de gastos rápidos.
@@ -3625,11 +3626,26 @@ async function vistaInicio() {
           h('i', { class: 'mes-barra', title: `Día ${hoy.getDate()} de ${ultimoDia}` }, h('b', { 'data-w': `${Math.round((hoy.getDate() / ultimoDia) * 100)}%` }))))));
   }
   raiz.append(hero);
+  if (esHoy && d.proyeccionPersonal) {
+    const { saldo, saldoEstimado, limiteDiario } = d.proyeccionPersonal;
+    const falta = (saldoEstimado ?? saldo) < 0;
+    const detalle = saldo < 0 ? `Ya faltan ${soles(-saldo)} en tu sobrante personal.`
+      : saldoEstimado === null ? 'Aún faltan meses de historial para estimar cómo cerrarás.'
+      : saldoEstimado < 0 ? `Si mantienes tus gastos habituales, te faltarían ${soles(-saldoEstimado)} al cierre.`
+      : saldoEstimado === 0 ? 'Con tus gastos habituales, cerrarías el mes en cero.'
+      : `Con tus gastos habituales, te quedarían ${soles(saldoEstimado)} al cierre.`;
+    raiz.append(h('section', { class: 'avisos-pres', 'aria-label': 'Gasto personal' },
+      h('div', { class: 'aviso-fila' + (falta ? ' vencida' : '') }, icono(falta ? 'alerta' : 'billetera'),
+        h('span', {}, h('strong', {}, 'Límite diario de gasto personal'), h('small', {}, detalle)),
+        h('strong', { class: 'aviso-monto' }, `${soles(limiteDiario)} al día`))));
+  }
   if (esHoy && motorLector() && emailSesion()) {
-    if (r?.datos?.puedeBuscarCompras && r.datos.usuario?.email === emailSesion()) raiz.append(botonBuscarCompras());
+    if (d.gmailPersonal || (d.puedeBuscarCompras && d.usuario?.email === emailSesion())) {
+      raiz.append(botonBuscarCompras(d.puedeBuscarCompras ? null : d.gmailPersonal));
+    }
     raiz.append(avisoPendientes(r?.datos?.pendientes));
   }
-  if (esHoy && motorReenvio() && emailSesion()) raiz.append(avisoConectar());
+  if (esHoy && !d.gmailPersonal && motorReenvio() && emailSesion()) raiz.append(avisoConectar());
   // v164: sin el panel "Tu plata" (lo dice el resumen) ni el carrusel de tarjetas (está en Tarjetas): Inicio no repite.
 
   // v160: Inicio es solo el resumen. Los gastos hormiga (ya están en Tarjetas, por cuenta) y los gastos fijos
@@ -4662,13 +4678,19 @@ function panelBolsas(b, mesNombre) {
 }
 
 // Aviso compacto en Inicio: cuántos consumos esperan y cuánto suman; lleva a la pantalla Por confirmar.
-function botonBuscarCompras() {
+function botonBuscarCompras(gmailPersonal) {
+  const email = emailSesion();
+  let etiqueta = gmailPersonal ? 'Conectar mi Gmail' : 'Buscar compras del banco';
   const estadoBusqueda = h('span', { class: 'suave', 'aria-live': 'polite' });
   const boton = h('button', { type: 'button', class: 'boton primario', onclick: async () => {
     ocuparBoton(boton, 'Buscando compras…');
     estadoBusqueda.textContent = '';
     try {
-      const r = await llamarApi('buscarCompras', {}, { email: emailSesion() });
+      const lote = gmailPersonal ? await buscarEnMiGmail(email, gmailPersonal) : null;
+      if (lote && emailSesion() !== email) throw new Error('La sesión cambió. Vuelve a buscar desde tu cuenta.');
+      const r = lote ? await llamarApi('importarComprasGmail', { compras: lote.compras }, { email })
+        : await llamarApi('buscarCompras', {}, { email });
+      if (lote) etiqueta = 'Buscar compras en mi Gmail';
       if (r.motivo === 'ocupado') {
         estadoBusqueda.textContent = 'El lector está ocupado. Intenta de nuevo en un momento.';
         return;
@@ -4678,12 +4700,15 @@ function botonBuscarCompras() {
       estado.ultimosPendientes = bandeja.datos.pendientes || [];
       estadoBusqueda.textContent = !r.agregados ? 'No encontré compras nuevas.'
         : r.agregados === 1 ? 'Encontré una compra nueva.' : `Encontré ${r.agregados} compras nuevas.`;
+      if (lote?.hayMas) estadoBusqueda.textContent += ' Revisé los 35 avisos más recientes de la última semana.';
       if (estado.ultimosPendientes.length) await abrirPendientes();
     } catch (error) {
       estadoBusqueda.textContent = mensajeError(error, 'No se pudo buscar compras en Gmail.');
-    } finally { liberarBoton(boton, 'Buscar compras del banco'); }
-  } }, 'Buscar compras del banco');
-  return h('div', { class: 'acciones buscar-compras' }, boton, estadoBusqueda);
+    } finally { liberarBoton(boton, etiqueta); }
+  } }, etiqueta);
+  return h('div', { class: 'acciones buscar-compras' }, boton,
+    gmailPersonal ? h('span', { class: 'suave' }, 'Busca avisos de tarjeta en tu Gmail. Solo los datos de la compra llegan a FinFamily.') : null,
+    estadoBusqueda);
 }
 
 function avisoPendientes(cuantos) {
@@ -5072,7 +5097,7 @@ function panelAvisos(correo, mesPasado) {
         h('div', { class: 'config-texto' }, h('strong', {}, 'Gasto grande'), h('span', { class: 'suave' }, 'Correo al instante cuando un gasto llega a este monto en soles. Vacío = apagado.')),
         h('div', { class: 'campo campo-select' }, h('div', { class: 'campo-soles' }, h('span', {}, 'S/'), inGrande))),
       filaConfig('Consumos desde Gmail', 'El motor lee los correos de BCP, Interbank, Ripley y Oh! cada 10 minutos y los deja en "Por confirmar" en Inicio.', h('span', { class: 'pill ok' }, 'Activo')),
-      motorReenvio() ? filaReenvio() : null,
+      motorReenvio() && !motorDesde(32) ? filaReenvio() : null,
       motorWhatsapp() ? filaWhatsapp() : null,
       filaConfig('Cierre de mes', `Cómo terminó ${nombreMesClave(mesPasado) || 'el mes pasado'}.`, h('button', { type: 'button', class: 'boton chico', onclick: () => abrirCierre(mesPasado) }, 'Ver')));
   };
@@ -6142,6 +6167,7 @@ function abrirConectarAvisos(inicial) {
   let vivo = true;
   let reloj = null;
   let vueltas = 0;
+  let verificado = false;
   let bajado = false;
   const dlg = h('dialog', { class: 'hoja-modal conectar-avisos', 'aria-label': 'Conecta los avisos de tu banco' });
   const cerrar = () => {
@@ -6163,28 +6189,37 @@ function abrirConectarAvisos(inicial) {
   const pintar = () => {
     const listo = !!d?.ultimoAviso;
     const conCodigo = !!d?.codigo;
+    const marcarVerificado = h('button', { type: 'button', class: 'boton chico', onclick: () => {
+      verificado = true;
+      pintar();
+      caja.querySelector('[data-descargar-filtro]')?.focus();
+    } }, conCodigo ? 'Ya verifiqué la dirección' : 'La dirección ya está verificada');
     caja.replaceChildren(...[
       h('span', { class: 'conectar-ico' + (listo ? ' ok' : '') }, icono(listo ? 'check' : 'tarjetas')),
       h('p', { class: 'cierre-etq' }, listo ? '¡Avisos conectados!' : 'Conecta los avisos de tu banco'),
       h('p', { class: 'suave' }, listo
         ? `El último llegó el ${fechaCorta(String(d.ultimoAviso).slice(0, 10))}. Tus consumos aparecen solos en «Por confirmar».`
-        : 'Una sola vez y desde una computadora. Luego tus consumos llegan solos.'),
+        : 'Hazlo una vez desde una computadora. El filtro se encarga de enviar solo los avisos del banco.'),
       !d ? h('p', { class: 'suave' }, 'Cargando…')
         : d.propio ? h('p', {}, 'Este es el Gmail que lee los avisos: no hay nada que conectar.')
         : listo ? null
         : h('ol', { class: 'conectar-pasos' },
-          paso(1, conCodigo, !conCodigo, 'Agrega este correo', 'En Gmail: «Añadir una dirección de reenvío», pégalo y acepta.',
-            chipCopiar(d.destino), enlace('Abrir Gmail', GMAIL_REENVIO)),
-          paso(2, conCodigo && bajado, conCodigo && !bajado, 'Pega este código y verifica', conCodigo
-            ? 'Deja marcado «Inhabilitar reenvío»: solo pasan los avisos del banco.'
-            : 'Llega en unos segundos y aparece aquí solo.',
-          conCodigo ? chipCopiar(d.codigo) : h('span', { class: 'conectar-espera' }, h('i', {}), 'Esperando el código…')),
-          paso(3, false, conCodigo && bajado, 'Carga el filtro', 'En «Filtros»: «Importar filtros», elige el archivo y «Crear filtros».',
-            h('button', { type: 'button', class: 'boton chico' + (conCodigo && !bajado ? ' primario' : ''), onclick: () => {
+          paso(1, conCodigo || verificado, !conCodigo && !verificado, 'Agrega la dirección del lector',
+            'Abre Gmail con el mismo correo que usas en FinFamily. En «Añadir una dirección de reenvío», pega esta dirección y acepta.',
+            chipCopiar(d.destino, 'Copiar dirección'), enlace('Abrir ajustes de Gmail', GMAIL_REENVIO)),
+          paso(2, verificado, conCodigo && !verificado, 'Verifica la dirección', conCodigo
+            ? 'Copia el código en Gmail y pulsa «Verificar».'
+            : 'Cuando Gmail envíe el código, aparecerá aquí. Si ya verificaste la dirección, puedes seguir al filtro.',
+          conCodigo ? chipCopiar(d.codigo, 'Copiar código') : null,
+          conCodigo && !verificado ? enlace('Volver a Gmail', GMAIL_REENVIO) : null,
+          verificado ? null : marcarVerificado),
+          paso(3, false, verificado || bajado, 'Importa el filtro del banco',
+            'Deja inhabilitado el reenvío general. Descarga el filtro y, en Gmail, pulsa «Importar filtros», elige el archivo y pulsa «Crear filtros».',
+            h('button', { type: 'button', class: 'boton chico' + (verificado && !bajado ? ' primario' : ''), 'data-descargar-filtro': '', onclick: () => {
               descargarTexto('filtro-finfamily.xml', filtroGmail(d), 'application/xml'); bajado = true; pintar();
             } }, icono('descargar'), 'Descargar filtro'),
-            enlace('Abrir filtros', GMAIL_FILTROS))),
-      !listo && d && !d.propio && bajado ? h('p', { class: 'suave conectar-pie' }, 'Listo. Con tu próximo consumo esta ventana se pone en verde.') : null,
+            enlace('Abrir filtros de Gmail', GMAIL_FILTROS))),
+      !listo && d && !d.propio && bajado ? h('p', { class: 'suave conectar-pie' }, 'Después de crear el filtro, tu próximo aviso compatible aparecerá en «Por confirmar».') : null,
       h('div', { class: 'acciones modal-acciones' }, h('button', { type: 'button', class: 'boton primario', onclick: cerrar }, listo ? 'Listo' : 'Cerrar'))].filter(Boolean));
   };
   // Mientras la ventana está abierta se pregunta cada 8 s (el código y el primer aviso llegan solos).
@@ -6210,7 +6245,7 @@ function avisoConectar() {
     if (!d || d.propio || d.ultimoAviso) { sitio.replaceChildren(); return; }
     sitio.replaceChildren(h('button', { type: 'button', class: 'aviso-fila', onclick: () => abrirConectarAvisos(d) },
       icono('tarjetas'),
-      h('span', {}, h('strong', {}, 'Conecta los avisos de tu banco'), h('small', {}, 'Tus consumos llegarán solos · 2 minutos')),
+      h('span', {}, h('strong', {}, 'Conecta los avisos de tu banco'), h('small', {}, 'Configura el filtro de Gmail desde una computadora')),
       icono('adelante')));
   };
   const g = reenvioGuardado();

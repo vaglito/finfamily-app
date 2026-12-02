@@ -26,7 +26,7 @@
  *   FINFAMILY_ICONOS               ícono elegido para cada tipo de gasto (motor 1.5.1).
  */
 
-var VERSION = '1.29.0';
+var VERSION = '1.32.0';
 var ZONA_HORARIA = 'America/Lima';
 var DIAS_AVISO = 3;
 var SEGUNDOS_CACHE_TOKEN = 300;
@@ -72,7 +72,7 @@ var DIAS_CORREOS = 3; // cuántos días hacia atrás busca el lector
 /** Acciones que entiende este motor (la acción 'version' las devuelve). */
 var ACCIONES = ['inicio', 'tarjetas', 'presupuesto', 'config', 'registrar', 'marcarPagado', 'marcarFijo',
   'editarGasto', 'borrarGasto', 'personas', 'desmarcarPagado', 'editarPresupuesto', 'ahorros', 'version', 'abrirSesion', 'cerrarSesion', 'reenvio', 'pasarACuotas', 'fijosAuto', 'guardarFijoAuto', 'cuentas', 'anotarCuenta', 'borrarCuenta', 'guardarMeta', 'cuadres', 'guardarCuadre', 'whatsapp', 'guardarWhatsapp', 'probarWhatsapp', 'guardarWhatsappMeta', 'guardarWhatsappGreen', 'antojos', 'guardarAntojos', 'registroWhatsapp',
-  'pendientes', 'buscarCompras', 'confirmarPendiente', 'descartarPendiente', 'ajustesAvisos', 'guardarAjustesAvisos',
+  'pendientes', 'buscarCompras', 'importarComprasGmail', 'confirmarPendiente', 'descartarPendiente', 'ajustesAvisos', 'guardarAjustesAvisos',
   'datosTarjetas', 'guardarDatosTarjeta',
   'agregarTarjeta', 'editarTarjeta', 'quitarTarjeta', 'restaurarTarjeta',
   'agregarConcepto', 'renombrarConcepto', 'quitarConcepto',
@@ -99,7 +99,7 @@ var ETIQUETA_GMAIL = 'FinFamily/Leído';
 var REMITENTES_BANCOS = {
   dominios: ['notificacionesbcp.com.pe', 'bcp.com.pe', 'viabcp.com',
     'alertas.sip.pe', 'servicioalcliente.sip.pe', 'operaciones.agora.pe',
-    'interbank.pe', 'interbank.com.pe', 'bancoripley.com.pe', 'bancoripley.com', 'ripley.com.pe',
+    'interbank.pe', 'interbank.com.pe', 'netinterbank.com.pe', 'bancoripley.com.pe', 'bancoripley.com', 'ripley.com.pe',
     'tarjetaoh.pe', 'financieraoh.pe', 'financieraoh.com.pe', 'oh.pe',
     'yape.pe', 'lemoncash.com.ar', 'lemon.me'],
   palabrasAsunto: ['realizaste', 'consumo', 'compra', 'operación', 'transacción', 'yapeo', 'enviaste']
@@ -184,6 +184,7 @@ function doPost(e) {
       case 'registroWhatsapp': resultado = accionRegistroWhatsapp_(usuario, datos); break;
       case 'pendientes': resultado = accionPendientes_(usuario, datos); break;
       case 'buscarCompras': resultado = accionBuscarCompras_(usuario); break;
+      case 'importarComprasGmail': resultado = accionImportarComprasGmail_(usuario, datos); break;
       case 'confirmarPendiente': resultado = accionConfirmarPendiente_(usuario, datos); break;
       case 'descartarPendiente': resultado = accionDescartarPendiente_(usuario, datos); break;
       case 'ajustesAvisos': resultado = accionAjustesAvisos_(usuario, datos); break;
@@ -623,9 +624,57 @@ function leerTodosLosConsumos_() {
   return todos;
 }
 
+function hojasPresupuesto_() {
+  return abrirLibro_().getSheets().filter(function (hoja) {
+    var n = normalizar(hoja.getName());
+    return n === normalizar(HOJA_PRESUPUESTO) || /^presupuesto \d{4}$/.test(n);
+  });
+}
+
+function hojaPresupuesto_(mes, hojas) {
+  var anio = 'presupuesto ' + mes.slice(0, 4);
+  var anterior = normalizar(HOJA_PRESUPUESTO);
+  var lista = hojas || hojasPresupuesto_();
+  return lista.find(function (h) { return normalizar(h.getName()) === anio; }) ||
+    lista.find(function (h) { return normalizar(h.getName()) === anterior; }) || null;
+}
+
+function exigirHojaPresupuesto_(mes) {
+  return hojaPresupuesto_(mes) || obtenerHoja_(HOJA_PRESUPUESTO);
+}
+
+function datosPresupuesto_(hoja, conNotas) {
+  var rango = hoja.getDataRange();
+  return { display: rango.getDisplayValues(), valores: rango.getValues(), notas: conNotas ? rango.getNotes() : null };
+}
+
+function historialPresupuesto_(conNotas) {
+  var hojas = hojasPresupuesto_();
+  if (!hojas.length) obtenerHoja_(HOJA_PRESUPUESTO);
+  var porMes = {};
+  hojas.forEach(function (hoja) {
+    var datos = datosPresupuesto_(hoja, conNotas);
+    mesesPresupuesto(datos.display).forEach(function (m) {
+      if (hojaPresupuesto_(m.clave, hojas) === hoja) porMes[m.clave] = { hoja: hoja, datos: datos };
+    });
+  });
+  return porMes;
+}
+
+function presupuestoEnHistorial_(historial, mes) {
+  var item = historial[mes];
+  if (!item) return null;
+  var d = item.datos;
+  return leerPresupuesto(d.display, d.valores, mes, d.notas);
+}
+
 function leerPresupuestoDelMes_(claveMes) {
-  var rango = obtenerHoja_(HOJA_PRESUPUESTO).getDataRange();
-  return leerPresupuesto(rango.getDisplayValues(), rango.getValues(), claveMes, rango.getNotes());
+  var historial = historialPresupuesto_(true);
+  var p = presupuestoEnHistorial_(historial, claveMes);
+  if (p) p.meses = Object.keys(historial).sort().map(function (clave) {
+    return { clave: clave, etiqueta: claveAEtiqueta(clave) };
+  });
+  return p;
 }
 
 /** Fila y columna (0-based) de la primera celda de encabezado que coincide, en las primeras 8 filas. */
@@ -739,7 +788,10 @@ function accionInicio_(usuario, datos) {
     totalPorPagar: Math.round(totalPorPagar * 100) / 100,
     pendientes: contarPendientes_(),
     puedeBuscarCompras: puedeBuscarCompras_(usuario),
-    bolsas: bolsas
+    gmailPersonal: { bancos: BANCOS_CORREO.map(function (b) { return { banco: b.banco, dominios: b.dominios }; }),
+      palabras: PALABRAS_CONSUMO, rechazos: PALABRAS_NO_CONSUMO },
+    bolsas: bolsas,
+    proyeccionPersonal: p && p.totales.ingresos > 0 ? proyectarGastoPersonal(bolsas, usuario.nombre, consumos, hoy) : null
   };
 }
 
@@ -1192,7 +1244,7 @@ function accionMarcarFijo_(usuario, datos) {
   if (!Number.isInteger(fila) || fila < 1) throw errorApp_('datos_invalidos', 'No se indicó la línea del presupuesto.');
   var pagado = datos.pagado === true;
 
-  var hoja = obtenerHoja_(HOJA_PRESUPUESTO);
+  var hoja = exigirHojaPresupuesto_(mes);
   var candado = tomarCandado_();
   try {
     var rango = hoja.getDataRange();
@@ -1615,15 +1667,13 @@ function revisarFijos_(hoy, conCorreo) {
   if (!vencidos.length) return { marcados: 0, motivo: 'nada para hoy' };
   var hechos = {};
   try { hechos = JSON.parse(propiedad_(PROPIEDAD_FIJOS_HECHOS) || '{}') || {}; } catch (err) { hechos = {}; }
-  var hoja = obtenerHoja_(HOJA_PRESUPUESTO);
   var marcados = [], paraCorreo = [];
   var candado = tomarCandado_();
   try {
-    var rango = hoja.getDataRange();
-    var display = rango.getDisplayValues(), valores = rango.getValues(), notas = rango.getNotes();
+    var historial = historialPresupuesto_(true);
     var porMes = {};
     vencidos.forEach(function (v) {
-      if (!porMes.hasOwnProperty(v.mes)) porMes[v.mes] = leerPresupuesto(display, valores, v.mes, notas);
+      if (!porMes.hasOwnProperty(v.mes)) porMes[v.mes] = presupuestoEnHistorial_(historial, v.mes);
       var p = porMes[v.mes];
       if (!p) return;
       var linea = null;
@@ -1632,7 +1682,7 @@ function revisarFijos_(hoy, conCorreo) {
       var marca = v.clave + '|' + v.mes;
       if (v.auto) {
         if (hechos['auto|' + marca]) return;
-        var celda = hoja.getRange(linea.fila, p.columna);
+        var celda = historial[v.mes].hoja.getRange(linea.fila, p.columna);
         var texto = 'Pagado el ' + v.fecha.slice(8, 10) + '/' + v.fecha.slice(5, 7) + '/' + v.fecha.slice(0, 4) + ' · automático';
         celda.setNote(ponerNotaPagado(celda.getNote(), texto));
         hechos['auto|' + marca] = hoy;
@@ -2013,10 +2063,37 @@ function accionVersion_() {
 // ---------------------------------------------------------------------------
 
 /** Acumulado de cada meta de ahorro del presupuesto hasta el mes pedido inclusive. */
+function ahorrosEnHistorial_(historial, mes) {
+  var item = historial[mes];
+  if (!item) return null;
+  var resultado = ahorrosAcumulados(item.datos.display, item.datos.valores, mes);
+  if (!resultado) return null;
+  var claves = Object.keys(historial).filter(function (m) { return m <= mes; }).sort();
+  var otrosAnios = claves.filter(function (m) { return historial[m].hoja !== item.hoja; });
+  if (!otrosAnios.length) return resultado;
+  var anteriores = otrosAnios.map(function (m) { return presupuestoEnHistorial_(historial, m); });
+  resultado.metas.forEach(function (meta) {
+    meta.meses = meta.meses.filter(function (m) { return historial[m.mes] && historial[m.mes].hoja === item.hoja; });
+    var clave = claveLinea(meta.concepto);
+    anteriores.forEach(function (p) {
+      var linea = p.filas.find(function (f) { return f.seccion === 'ahorros' && claveLinea(f.concepto) === clave; });
+      if (linea) meta.meses.push({ mes: p.mes, etiqueta: p.etiquetaMes, monto: linea.monto });
+    });
+    meta.meses.sort(function (a, b) { return a.mes.localeCompare(b.mes); });
+    meta.acumulado = Math.round(meta.meses.reduce(function (s, m) { return s + m.monto; }, 0) * 100) / 100;
+  });
+  if (resultado.metas.length) {
+    resultado.desde = resultado.metas.reduce(function (primero, meta) {
+      return meta.meses.length && meta.meses[0].mes < primero ? meta.meses[0].mes : primero;
+    }, resultado.desde);
+    resultado.total = Math.round(resultado.metas.reduce(function (s, meta) { return s + meta.acumulado; }, 0) * 100) / 100;
+  }
+  return resultado;
+}
+
 function accionAhorros_(usuario, datos) {
   var mes = mesValido_(datos.mes);
-  var rango = obtenerHoja_(HOJA_PRESUPUESTO).getDataRange();
-  var r = ahorrosAcumulados(rango.getDisplayValues(), rango.getValues(), mes);
+  var r = ahorrosEnHistorial_(historialPresupuesto_(false), mes);
   if (!r) throw errorApp_('datos_invalidos', 'Ese mes no está en el presupuesto.');
   // Motor 1.7: lo que ya se sacó de cada ahorro (gastos con origen 'A:<meta>') y lo que queda.
   var retiros = {};
@@ -2064,20 +2141,19 @@ function guardarMetas_(config) { PropertiesService.getScriptProperties().setProp
 function calcularApartados_() {
   var hoy = hoyServidor_();
   var mesHoy = mesDelCiclo(hoy);
-  var rango = obtenerHoja_(HOJA_PRESUPUESTO).getDataRange();
-  var display = rango.getDisplayValues(), valores = rango.getValues(), notas = rango.getNotes();
+  var historial = historialPresupuesto_(true);
   var mesBase = mesHoy;
-  var p0 = leerPresupuesto(display, valores, mesBase, notas);
+  var p0 = presupuestoEnHistorial_(historial, mesBase);
   // Si la hoja todavía no tiene la columna del ciclo en curso, se usa el último mes que sí tiene.
-  for (var atras = 1; !p0 && atras <= 3; atras++) { mesBase = sumarMesesClave_(mesHoy, -atras); p0 = leerPresupuesto(display, valores, mesBase, notas); }
+  for (var atras = 1; !p0 && atras <= 3; atras++) { mesBase = sumarMesesClave_(mesHoy, -atras); p0 = presupuestoEnHistorial_(historial, mesBase); }
   if (!p0) return [];
   var meses = [];
-  (p0.meses || []).forEach(function (m) {
-    if (m.clave > mesHoy) return;
-    var p = m.clave === mesBase ? p0 : leerPresupuesto(display, valores, m.clave, notas);
+  Object.keys(historial).sort().forEach(function (m) {
+    if (m > mesHoy) return;
+    var p = m === mesBase ? p0 : presupuestoEnHistorial_(historial, m);
     if (!p) return;
     anotarConceptosEnFilas_(p.filas);
-    meses.push({ mes: m.clave, filas: p.filas });
+    meses.push({ mes: m, filas: p.filas });
   });
   return apartadosDeLineas(meses, leerTodosLosConsumos_(), { fijos: leerFijos_(), ajustes: apartadosAjustesDesde(propiedad_(PROPIEDAD_APARTADOS)) }, hoy);
 }
@@ -2168,14 +2244,20 @@ function accionGuardarMeta_(usuario, datos) {
 
 /** Calcula las bolsas de un mes (ver calcularBolsas). Lanza datos_invalidos si el mes no está en el presupuesto. */
 function bolsasDelMes_(mes, consumosOpcional) {
-  var rango = obtenerHoja_(HOJA_PRESUPUESTO).getDataRange();
-  var display = rango.getDisplayValues();
-  var valores = rango.getValues();
-  var acumulados = ahorrosAcumulados(display, valores, mes);
+  var historial = historialPresupuesto_(false);
+  var acumulados = ahorrosEnHistorial_(historial, mes);
   if (!acumulados) throw errorApp_('datos_invalidos', 'Ese mes no está en el presupuesto.');
   var usuarios = leerUsuarios_();
   var nombres = Object.keys(usuarios).map(function (c) { return usuarios[c].nombre; });
-  var b = calcularBolsas(saldosPorMes(display, valores), consumosOpcional || leerTodosLosConsumos_(), nombres,
+  var saldos = Object.keys(historial).map(function (clave) {
+    var p = presupuestoEnHistorial_(historial, clave);
+    var item = historial[clave];
+    var separado = item.datos.display.some(function (fila) {
+      return normalizar(fila[p.colConcepto - 1]).indexOf('gasto personal -') === 0;
+    });
+    return { clave: clave, saldoHoja: p.totales.saldo, saldoExcluyeFuera: separado };
+  });
+  var b = calcularBolsas(saldos, consumosOpcional || leerTodosLosConsumos_(), nombres,
     acumulados.metas, mes, hoyServidor_().slice(0, 7));
   if (!b) throw errorApp_('datos_invalidos', 'Ese mes no está en el presupuesto.');
   return b;
@@ -2217,7 +2299,7 @@ function accionEditarPresupuesto_(usuario, datos) {
     : (typeof datos.montoAnterior === 'string' ? parsearMonto(datos.montoAnterior) : null);
   if (anterior === null) throw errorApp_('datos_invalidos', 'Falta el monto que mostraba la app (montoAnterior).');
 
-  var hoja = obtenerHoja_(HOJA_PRESUPUESTO);
+  var hoja = exigirHojaPresupuesto_(mes);
   var candado = tomarCandado_();
   try {
     var rango = hoja.getDataRange();
@@ -3118,23 +3200,18 @@ function revisarPagosDeServicios_(extras, opciones, paso) {
   if (nuevos.length) {
     var config = leerFijos_();
     var hechos = {};
-    var hoja = paso(etapa + '.abrir_presupuesto', function () { return obtenerHoja_(HOJA_PRESUPUESTO); });
     var candado = paso(etapa + '.bloqueo', tomarCandado_);
     try {
       try { hechos = JSON.parse(propiedad_(PROPIEDAD_FIJOS_HECHOS) || '{}') || {}; } catch (err) { hechos = {}; } // dentro del candado: no pisar a otro
-      var datosPresupuesto = paso(etapa + '.leer_presupuesto', function () {
-        var rango = hoja.getDataRange();
-        return { display: rango.getDisplayValues(), valores: rango.getValues(), notas: rango.getNotes() };
-      });
-      var display = datosPresupuesto.display, valores = datosPresupuesto.valores, notas = datosPresupuesto.notas;
+      var historial = paso(etapa + '.leer_presupuesto', function () { return historialPresupuesto_(true); });
       var porMes = {};
       var tocadas = {};
       // Para los meses que la hoja no tiene (cobros viejos), las líneas del mes en curso sirven para reconocerlos.
       var mesHoy = mesDelCiclo(hoy);
-      var pHoy = leerPresupuesto(display, valores, mesHoy, notas);
+      var pHoy = presupuestoEnHistorial_(historial, mesHoy);
       nuevos.sort(function (a, b) { return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0; }).forEach(function (pago) {
         var mes = mesDelCiclo(pago.fecha);
-        if (!porMes.hasOwnProperty(mes)) porMes[mes] = leerPresupuesto(display, valores, mes, notas);
+        if (!porMes.hasOwnProperty(mes)) porMes[mes] = presupuestoEnHistorial_(historial, mes);
         var p = porMes[mes] || pHoy;
         if (!p) return; // sin presupuesto no se da por visto: se reintenta en la próxima pasada
         registro.ids[pago.id] = pago.fecha;
@@ -3167,7 +3244,7 @@ function revisarPagosDeServicios_(extras, opciones, paso) {
         if (!linea || linea.pagado || hechos['correo|' + t.clave + '|' + t.mes]) return;
         if (sumaPagosFijo(registro.meses[t.mes][t.clave]) < linea.monto * UMBRAL_PAGADO_FIJO) return;
         paso(etapa + '.marcar_pago', function () {
-          var celda = hoja.getRange(linea.fila, p.columna);
+          var celda = historial[t.mes].hoja.getRange(linea.fila, p.columna);
           celda.setNote(ponerNotaPagado(celda.getNote(), textoPagadoPorCorreo(t.fecha)));
         });
         hechos['correo|' + t.clave + '|' + t.mes] = hoy;
@@ -3303,6 +3380,50 @@ function accionBuscarCompras_(usuario) {
   return paso('busqueda_manual', function () {
     return leerCorreosDeBancosNucleo_(null, paso, true);
   });
+}
+
+function accionImportarComprasGmail_(usuario, datos) {
+  if (!Array.isArray(datos.compras) || datos.compras.length > 35) {
+    throw errorApp_('datos_invalidos', 'El lote de compras no es válido.');
+  }
+  var hoy = hoyServidor_();
+  var catalogo = leerCatalogo_();
+  var tarjetas = leerDatosTarjetas_();
+  var nuevas = datos.compras.filter(function (c) {
+    return c && typeof c.id === 'string' && /^[0-9a-f]{8,64}$/i.test(c.id) &&
+      Object.prototype.hasOwnProperty.call(MEDIO_POR_BANCO, c.banco) &&
+      typeof c.fecha === 'string' && fechaISO(parsearFecha(c.fecha)) === c.fecha &&
+      diasEntre_(c.fecha, hoy) <= 30 && diasEntre_(c.fecha, hoy) >= -1 &&
+      typeof c.ultimos4 === 'string' && /^\d{4}$/.test(c.ultimos4) &&
+      typeof c.monto === 'number' && Number.isFinite(c.monto) && c.monto >= 0.01 && c.monto <= 1000000 &&
+      /^(PEN|USD)$/.test(c.moneda) && typeof c.comercio === 'string' && c.comercio.trim() && c.comercio.length <= 60;
+  }).map(function (c) {
+    var sugerida = tarjetaDeConsumo(c.banco, c.ultimos4, tarjetas, catalogo);
+    var conocida = tarjetas[sugerida.tarjeta];
+    var delUsuario = tarjetasActivas(catalogo).find(function (t) {
+      return t.medio === MEDIO_POR_BANCO[c.banco] && normalizar(t.titular) === normalizar(usuario.nombre);
+    });
+    var tarjeta = conocida && conocida.digitos === c.ultimos4 ? sugerida.tarjeta : delUsuario ? delUsuario.id : sugerida.tarjeta;
+    return [c.id, c.fecha, c.banco, tarjeta, neutralizarTexto(c.comercio.trim()), Math.round(c.monto * 100) / 100,
+      c.moneda, c.ultimos4, usuario.nombre, 'Pendiente', hoy, ''];
+  });
+  if (!nuevas.length) return { agregados: 0, omitidos: datos.compras.length };
+
+  var candado = tomarCandado_();
+  try {
+    var hoja = hojaPorConfirmar_(true);
+    var ids = new Set(leerPendientes(valoresPorConfirmar_(hoja)).map(function (p) { return p.id; }));
+    var unicas = nuevas.filter(function (fila) {
+      if (ids.has(fila[0])) return false;
+      ids.add(fila[0]);
+      return true;
+    });
+    if (unicas.length) hoja.getRange(hoja.getLastRow() + 1, 1, unicas.length, COLUMNAS_POR_CONFIRMAR.length).setValues(unicas);
+    SpreadsheetApp.flush();
+    return { agregados: unicas.length, omitidos: datos.compras.length - nuevas.length };
+  } finally {
+    candado.releaseLock();
+  }
 }
 
 function leerCorreosDeBancosNucleo_(extras, paso, manual) {
@@ -4246,7 +4367,7 @@ function accionAgregarLinea_(usuario, datos) {
   if (revisado.error) throw errorApp_('datos_invalidos', revisado.error);
   var desdeMes = mesValido_(datos.desdeMes);
 
-  var hoja = obtenerHoja_(HOJA_PRESUPUESTO);
+  var hoja = exigirHojaPresupuesto_(desdeMes);
   var candado = tomarCandado_();
   try {
     var rango = hoja.getDataRange();
@@ -4304,7 +4425,7 @@ function migrarClaveLinea_(vieja, nueva) {
 function accionRenombrarLinea_(usuario, datos) {
   var fila = filaLineaValida_(datos.fila);
   var mes = mesValido_(datos.mes);
-  var hoja = obtenerHoja_(HOJA_PRESUPUESTO);
+  var hoja = exigirHojaPresupuesto_(mes);
   var candado = tomarCandado_();
   try {
     var rango = hoja.getDataRange();
@@ -4352,7 +4473,7 @@ function accionRenombrarLinea_(usuario, datos) {
 function accionQuitarLinea_(usuario, datos) {
   var fila = filaLineaValida_(datos.fila);
   var mes = mesValido_(datos.mes);
-  var hoja = obtenerHoja_(HOJA_PRESUPUESTO);
+  var hoja = exigirHojaPresupuesto_(mes);
   var candado = tomarCandado_();
   try {
     var rango = hoja.getDataRange();
@@ -4422,7 +4543,7 @@ function accionEditarLineaMeses_(usuario, datos) {
   var desdeMes = mesValido_(datos.desdeMes);
   var revisado = validarMontoPresupuesto(datos.monto);
   if (revisado.error) throw errorApp_('datos_invalidos', revisado.error);
-  var hoja = obtenerHoja_(HOJA_PRESUPUESTO);
+  var hoja = exigirHojaPresupuesto_(desdeMes);
   var candado = tomarCandado_();
   try {
     var rango = hoja.getDataRange();

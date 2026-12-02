@@ -1009,9 +1009,18 @@ function tipoFilaTotal_(n) {
   if (n.indexOf('total ingresos') === 0) return 'ingresos';
   if (n.indexOf('total gastos') === 0) return 'gastos';
   if (n.indexOf('total ahorros') === 0) return 'ahorros';
-  if (n.indexOf('saldo personal') === 0) return 'saldoPersonal';
-  if (n.indexOf('saldo') === 0 && n.indexOf('superavit') > -1) return 'saldo';
+  if (n.indexOf('saldo personal') === 0 || n === 'restante individual') return 'saldoPersonal';
+  if (n === 'restante' || (n.indexOf('saldo') === 0 && n.indexOf('superavit') > -1)) return 'saldo';
   return null;
+}
+
+function mesesPresupuesto(display) {
+  var filas = display || [];
+  var cabecera = buscarFilaEncabezado(filas, 'Concepto / Categoría');
+  if (cabecera === -1) cabecera = buscarFilaEncabezado(filas, 'Concepto');
+  return (filas[cabecera] || []).map(etiquetaAClave).filter(Boolean).map(function (clave) {
+    return { clave: clave, etiqueta: claveAEtiqueta(clave) };
+  });
 }
 
 /**
@@ -1869,7 +1878,7 @@ function textoAvisos(avisos) {
 var BANCOS_CORREO = [
   // BCP manda los avisos (también los de tarjeta de débito) desde notificacionesbcp.com.pe.
   { banco: 'BCP', dominios: ['bcp.com.pe', 'notificacionesbcp.com.pe', 'viabcp.com'], nombres: ['bcp', 'banco de credito'] },
-  { banco: 'IBK', dominios: ['interbank.pe', 'interbank.com.pe'], nombres: ['interbank'] },
+  { banco: 'IBK', dominios: ['interbank.pe', 'interbank.com.pe', 'netinterbank.com.pe'], nombres: ['interbank'] },
   { banco: 'RIPLEY', dominios: ['bancoripley.com.pe', 'bancoripley.com', 'ripley.com.pe'], nombres: ['banco ripley', 'ripley'] },
   // La tarjeta Oh! hoy se llama Sip: avisa desde alertas.sip.pe, servicioalcliente.sip.pe y operaciones.agora.pe.
   { banco: 'SIP', dominios: ['sip.pe', 'agora.pe', 'tarjetaoh.pe', 'financieraoh.pe', 'financieraoh.com.pe', 'oh.pe'],
@@ -3198,7 +3207,7 @@ function calcularBolsas(saldosMeses, consumos, usuarios, metasAhorro, mes, mesAc
   lista.forEach(function (m) {
     if (m.clave > mes) return;
     var saldoHoja = aCentavos_(m.saldoHoja);
-    var f = fuera[m.clave] || 0;
+    var f = m.saldoExcluyeFuera ? 0 : (fuera[m.clave] || 0);
     var saldo = saldoHoja + f;
     var porPersona = Math.round(saldo / N);
     meses.push({ clave: m.clave, saldoHoja: saldoHoja / 100, fuera: f / 100, saldo: saldo / 100, porPersona: porPersona / 100 });
@@ -3221,7 +3230,9 @@ function calcularBolsas(saldosMeses, consumos, usuarios, metasAhorro, mes, mesAc
   });
   // Lo que llegará en los próximos cobros (este mes y el siguiente) y lo que ya está apartado para tarjetas.
   var porPersonaDe = {};
-  lista.forEach(function (m) { porPersonaDe[m.clave] = Math.round((aCentavos_(m.saldoHoja) + (fuera[m.clave] || 0)) / N); });
+  lista.forEach(function (m) {
+    porPersonaDe[m.clave] = Math.round((aCentavos_(m.saldoHoja) + (m.saldoExcluyeFuera ? 0 : (fuera[m.clave] || 0))) / N);
+  });
   var proximos = [mes, mesSiguiente_(mes)].filter(function (m) { return porPersonaDe[m] !== undefined; }).map(function (m) {
     return {
       mes: m, porPersona: porPersonaDe[m] / 100,
@@ -3263,6 +3274,55 @@ function alcanceSobrante(bolsas, nombre, gasto) {
   return { nombre: persona.nombre, de: de, queda: queda, alcanza: queda >= 0, falta: queda < 0 ? Math.round(-queda * 100) / 100 : 0 };
 }
 
+function proyectarGastoPersonal(bolsas, nombre, consumos, hoy) {
+  var mes = hoy.slice(0, 7);
+  var clave = normalizar(nombre);
+  var plan = (bolsas && bolsas.proximos || []).find(function (p) { return p.mes === mes; });
+  var persona = plan && plan.personas.find(function (p) { return normalizar(p.nombre) === clave; });
+  if (!persona) return null;
+
+  var partes = hoy.split('-').map(Number);
+  var dias = new Date(Date.UTC(partes[0], partes[1], 0)).getUTCDate() - partes[2] + 1;
+  var inicioHistorial = new Date(Date.UTC(partes[0], partes[1] - 4, 1)).toISOString().slice(0, 7);
+  var historial = new Map();
+  var actuales = new Map();
+  var directo = 0;
+  (consumos || []).forEach(function (c) {
+    var origen = partesOrigen(c.origen);
+    var fechaMes = mesDeGasto(c);
+    var monto = aCentavos_(c.monto);
+    if (origen.tipo !== 'P' || normalizar(origen.nombre) !== clave || monto <= 0 ||
+        fechaMes < inicioHistorial || fechaMes > mes || c.fecha > hoy) return;
+    if (fechaMes === mes && c.tarjeta === 'HORMIGA') directo += monto;
+    var concepto = normalizar(c.concepto);
+    if (!concepto || numeroDeCuota(c.descripcion)) return;
+    if (fechaMes === mes) {
+      actuales.set(concepto, (actuales.get(concepto) || 0) + monto);
+    } else {
+      if (!historial.has(concepto)) historial.set(concepto, new Map());
+      var meses = historial.get(concepto);
+      meses.set(fechaMes, (meses.get(fechaMes) || 0) + monto);
+    }
+  });
+
+  var disponible = aCentavos_(persona.queda) - directo;
+  var esperado = 0;
+  var hayRecurrencia = false;
+  historial.forEach(function (meses, concepto) {
+    if (meses.size < 2) return;
+    var total = 0;
+    meses.forEach(function (monto) { total += monto; });
+    esperado += Math.max(0, Math.round(total / meses.size) - (actuales.get(concepto) || 0));
+    hayRecurrencia = true;
+  });
+
+  return {
+    saldo: disponible / 100,
+    saldoEstimado: hayRecurrencia ? (disponible - esperado) / 100 : null,
+    limiteDiario: Math.floor(Math.max(0, disponible) / dias) / 100
+  };
+}
+
 /** Correo a la persona cuando lo que anotó con su sobrante no le alcanza. aviso: alcanceSobrante + {monto, descripcion}. */
 function textoSobranteNoAlcanza(aviso) {
   var a = aviso || {};
@@ -3290,6 +3350,7 @@ if (typeof module !== 'undefined') {
     saldosPorMes: saldosPorMes,
     retirosPorMeta: retirosPorMeta,
     calcularBolsas: calcularBolsas,
+    proyectarGastoPersonal: proyectarGastoPersonal,
     alcanceSobrante: alcanceSobrante,
     textoSobranteNoAlcanza: textoSobranteNoAlcanza,
     partesIdForm: partesIdForm,

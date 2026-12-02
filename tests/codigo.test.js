@@ -379,18 +379,47 @@ function hojasDeConsumos(sip) {
 
 // ---------- Versión y acciones desconocidas ----------
 
-test('version: informa 1.7.1 y la lista de acciones; inicio y config traen el campo version', () => {
+test('version: informa la lista de acciones; inicio y config traen la versión instalada', () => {
   const m = crearMotor({ hojas: hojasDeConsumos().concat([hojaPresupuesto(),
     new HojaFalsa('Configuración', [['Conceptos de Gasto', 'Responsable'], ['Limpieza', 'PersonaB']])]) });
   const r = m.llamar('version', {});
   assert.equal(r.ok, true);
-  assert.equal(r.datos.version, '1.29.0');
+  assert.equal(r.datos.version, '1.32.0');
   for (const a of ['desmarcarPagado', 'editarPresupuesto', 'ahorros', 'version', 'marcarPagado', 'inicio',
     'pendientes', 'confirmarPendiente', 'descartarPendiente', 'ajustesAvisos', 'guardarAjustesAvisos', 'datosTarjetas', 'guardarDatosTarjeta']) {
     assert.ok(r.datos.acciones.includes(a), 'falta la acción ' + a);
   }
-  assert.equal(m.llamar('inicio', {}).datos.version, '1.29.0');
-  assert.equal(m.llamar('config', {}).datos.version, '1.29.0');
+  assert.equal(m.llamar('inicio', {}).datos.version, r.datos.version);
+  assert.equal(m.llamar('config', {}).datos.version, r.datos.version);
+});
+
+test('el presupuesto elige el año, navega entre años y conserva los ahorros anteriores', () => {
+  const anterior = new HojaFalsa('PRESUPUESTO 2028', [
+    ['Concepto / Categoría', 'dic-28'], ['TOTAL INGRESOS', 1000], ['Agua', 30],
+    ['Ahorro Casa', 50], ['TOTAL GASTOS', 30], ['TOTAL AHORROS', 50],
+    ['RESTANTE', 920], ['RESTANTE INDIVIDUAL', 460], ['GASTO PERSONAL - PersonaA', 0],
+  ]);
+  const siguiente = new HojaFalsa('PRESUPUESTO 2029', [
+    ['Concepto / Categoría', 'ene-29'], ['TOTAL INGRESOS', 1100], ['Agua', 40],
+    ['Ahorro Casa', 60], ['TOTAL GASTOS', 40], ['TOTAL AHORROS', 60], ['SALDO / SUPERÁVIT FINAL', 1000],
+  ]);
+  const m = crearMotor({ hoy: '2028-12-02', hojas: hojasDeConsumos().concat([siguiente, anterior]) });
+  const inicio = m.llamar('inicio', {}).datos;
+  assert.equal(inicio.presupuesto.saldo, 920);
+  assert.equal(inicio.presupuesto.saldoPersonal, 460);
+  assert.equal(inicio.bolsas.comun.saldo, 920);
+  assert.deepEqual(inicio.proyeccionPersonal, { saldo: 460, saldoEstimado: null, limiteDiario: 15.33 });
+  const enero = m.llamar('presupuesto', { mes: '2029-01' }).datos;
+  assert.equal(enero.totales.saldo, 1000);
+  assert.equal(enero.filas.find(f => f.concepto === 'Agua').monto, 40);
+  assert.deepEqual(enero.meses.map(mes => mes.clave), ['2028-12', '2029-01']);
+  assert.equal(m.llamar('ahorros', { mes: '2029-01' }).datos.metas[0].acumulado, 110);
+  const editado = m.llamar('editarPresupuesto', {
+    idCliente: ID, mes: '2029-01', fila: 3, concepto: 'Agua', montoAnterior: 40, monto: 41,
+  });
+  assert.equal(editado.ok, true);
+  assert.equal(siguiente.valores[2][1], 41);
+  assert.equal(anterior.valores[2][1], 30);
 });
 
 test('la lista ACCIONES coincide con las acciones que atiende doPost', () => {
@@ -913,6 +942,44 @@ function motorConCorreos(config) {
     propiedades: { FINFAMILY_TARJETAS: JSON.stringify({ IBK_B: { digitos: '5566', red: 'visa', nombre: '' } }) }
   }, config || {}));
 }
+
+test('NetInterbank: lee el aviso de Visa, identifica la tarjeta por sus dígitos y evita repetir el pendiente', () => {
+  const remitente = 'Servicio al cliente <servicioalcliente@netinterbank.com.pe>';
+  const motor = motorConCorreos({
+    hilos: [{ mensajes: [{
+      id: 'msg-netinterbank-prueba',
+      de: remitente,
+      asunto: 'PersonaA, realizaste un consumo con tu Tarjeta Interbank Visa Clásica',
+      cuerpo: 'Conoce el detalle:\nTarjeta: ****1122\nComercio: *CAFÉ DE PRUEBA*\nMonto: *S/. 18.37*\nFecha: *08/11/2026*\nHora: *08:35 PM*',
+      fecha: new Date(2026, 10, 8, 20, 35),
+    }] }],
+    propiedades: { FINFAMILY_TARJETAS: JSON.stringify({ IBK_P: { digitos: '1122' }, IBK_B: { digitos: '3344' } }) },
+  });
+  assert.equal(motor.contexto.bancoDeCorreo(remitente, 'Aviso bancario'), 'IBK');
+  assert.equal(motor.contexto.leerCorreosDeBancos().agregados, 1);
+  assert.match(motor.consultasGmail[0], /from:netinterbank\.com\.pe\b/);
+  assert.equal(motor.contexto.leerCorreosDeBancos().agregados, 0);
+  const { pendientes } = motor.llamar('pendientes', {}).datos;
+  assert.equal(pendientes.length, 1);
+  const [p] = pendientes;
+  assert.deepEqual([p.tarjeta, p.responsable, p.medioSugerido, p.ultimos4, p.monto, p.comercio, p.fecha],
+    ['IBK_P', 'PersonaA', 'TC_IBK', '1122', 18.37, 'CAFÉ DE PRUEBA', '2026-11-08']);
+});
+
+test('importarComprasGmail usa la sesión, guarda datos mínimos y conserva un único pendiente por aviso', () => {
+  const m = motorConCorreos({ hilos: [] });
+  const compra = { id: '1234abcdeff0', banco: 'IBK', fecha: '2026-11-08', ultimos4: '5566', moneda: 'PEN', monto: 18.37,
+    comercio: 'CAFÉ DE PRUEBA', responsable: 'Otra persona', cuerpo: 'Texto privado', token: 'Token privado' };
+  const primera = m.llamar('importarComprasGmail', { compras: [compra, compra, { ...compra, id: 'otra', monto: -20 }] });
+  assert.deepEqual(primera.datos, { agregados: 1, omitidos: 1 });
+  assert.deepEqual(m.llamar('importarComprasGmail', { compras: [compra] }).datos, { agregados: 0, omitidos: 0 });
+  const hoja = hojaDe(m, 'Por confirmar');
+  assert.equal(hoja.valores.length, 2);
+  assert.deepEqual(hoja.valores[1].slice(0, 10), ['1234abcdeff0', '2026-11-08', 'IBK', 'IBK_B',
+    'CAFÉ DE PRUEBA', 18.37, 'PEN', '5566', 'PersonaA', 'Pendiente']);
+  assert.doesNotMatch(JSON.stringify(hoja.valores), /Otra persona|Texto privado|Token privado/);
+  assert.equal(m.consultasGmail.length, 0);
+});
 
 test('leerCorreosDeBancos: crea "Por confirmar", agrega solo los consumos, etiqueta los hilos y sigue si un correo falla', () => {
   const m = motorConCorreos();
@@ -2089,7 +2156,7 @@ test('config: un ícono guardado para un concepto que ya no existe en Configurac
   assert.deepEqual(m.llamar('config', {}).datos.iconos, { Supermercado: 'carrito' });
   const danado = motorCompleto({ propiedades: { FINFAMILY_ICONOS: '{roto' } });
   assert.deepEqual(danado.llamar('config', {}).datos.iconos, {});
-  assert.equal(danado.llamar('version', {}).datos.version, '1.29.0');
+  assert.equal(danado.llamar('version', {}).ok, true);
   assert.ok(danado.llamar('version', {}).datos.acciones.includes('guardarIconoConcepto'));
 });
 
@@ -2327,7 +2394,6 @@ test('gasto grande con tarjeta prestada: el correo dice quién gastó; versión 
   const m = motorCompleto();
   m.llamar('registrar', Object.assign({}, GASTO_PRESTADO, { monto: 450, descripcion: 'Saga Falabella' }));
   assert.equal(m.correos[0].subject, 'FinFamily: PersonaA registró S/ 450 en Saga Falabella (TC Interbank)');
-  assert.equal(m.llamar('version', {}).datos.version, '1.29.0');
 });
 
 // ===========================================================================
@@ -2607,7 +2673,6 @@ test('bolsas con un solo usuario (N = 1): todo el saldo de los meses anteriores 
 test('versión 1.7.0: la acción bolsas está en la lista y presupuesto no cambió', () => {
   const m = motorBolsas();
   const v = m.llamar('version', {}).datos;
-  assert.equal(v.version, '1.29.0');
   assert.ok(v.acciones.includes('bolsas'));
   const p = m.llamar('presupuesto', { mes: '2026-11' }).datos;
   assert.equal(p.totales.saldo, 985.57);
