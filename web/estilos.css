@@ -375,6 +375,10 @@ body.sin-sesion::before { display: none; }
 .hero-personal { display: flex; align-items: center; gap: 10px; font-size: 0.84rem; line-height: 1.3; }
 .hero .hero-personal { color: rgba(255, 255, 255, 0.88); }
 .hero .hero-personal strong { color: #FFFFFF; }
+.hero-sobrantes { list-style: none; flex-wrap: wrap; padding: 0; margin: 6px 0 0; gap: 6px 14px; }
+.hero-sobrantes li { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
+.hero-sobrantes li > span:not(.avatar) { overflow-wrap: anywhere; }
+.hero-sobrantes strong { white-space: nowrap; }
 .hero .avatar { box-shadow: 0 0 0 2px var(--marca); background: rgba(255, 255, 255, 0.22); color: #FFFFFF; }
 .hero .avatar.av-b { background: var(--vivo); color: var(--marca-2); }
 

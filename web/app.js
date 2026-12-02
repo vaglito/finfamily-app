@@ -7,7 +7,7 @@ import { API_URL } from './config.js';
 // La app aparte para registrar gastos (gasto.html) usa este mismo código en modo "gasto".
 const SOLO_GASTO = document.documentElement.dataset.app === 'gasto';
 // Versión de esta copia de la app: se sube junto con la de sw.js en cada publicación (ver revisarVersionPublicada).
-const VERSION_APP = 'finfamily-v195';
+const VERSION_APP = 'finfamily-v196';
 // Gasto rápido en computadora: abre la misma pantalla "Nuevo gasto" de la app (pedido del usuario, v151).
 // Solo en una computadora de verdad (mouse, sin pantalla táctil) y nunca en la app instalada: en el celular, aunque
 // sea ancho o esté en modo escritorio, gasto.html se queda para poder instalarse como app de gastos rápidos.
@@ -8000,6 +8000,11 @@ async function vistaPresupuesto() {
     })();
   }
   const sinIngresos = !(tot.ingresos > 0);
+  const sobrantes = d.sobrantesPersonales || [];
+  const saldosPersonales = sobrantes.length
+    ? h('ul', { class: 'hero-personal hero-sobrantes', 'aria-label': 'Sobrante de cada persona' }, sobrantes.map(({ nombre, saldo }) =>
+      h('li', {}, avatar(nombre, 'mini'), h('span', {}, nombre), h('strong', {}, soles(saldo)))))
+    : null;
   const totTarjetas = (d.filas || []).filter((f) => f.seccion === 'gastos' && f.esTarjeta).reduce((sum, f) => sum + Math.max(0, Number(f.monto) || 0), 0);
   const partesFlujo = [
     { etiqueta: 'Tarjetas', valor: totTarjetas, clase: 'pf-tc' },
@@ -8016,13 +8021,12 @@ async function vistaPresupuesto() {
   const hero = h('section', { class: 'hero hero-meses' }, heroFondo(),
     sinIngresos
       ? h('div', { class: 'hero-principal' },
-        h('p', { class: 'hero-etq' }, `Sobra en ${mesNombre}`),
+        h('p', { class: 'hero-etq' }, `Saldo general de ${mesNombre}`),
         h('p', { class: 'hero-vacio' }, `${nombreMesClave(d.mes) || 'Este mes'} aún no tiene ingresos cargados.`))
       : h('div', { class: 'hero-principal' },
-        h('p', { class: 'hero-etq' }, `Sobra en ${mesNombre}`),
+        h('p', { class: 'hero-etq' }, `Saldo general de ${mesNombre}`),
         h('p', { class: 'hero-monto', 'data-rico': '', 'data-contar': String(tot.saldo || 0) }, soles(0)),
-         h('p', { class: 'hero-personal' }, h('span', { class: 'avatares' }, responsables().map((nombre) => avatar(nombre))),
-          h('span', {}, h('strong', {}, soles(tot.saldoPersonal)), ' para cada uno')),
+        saldosPersonales,
         fuera ? h('p', { class: 'hero-nota-hoja', title: 'La hoja cuenta como gasto del mes lo que se pagó con el sobrante de alguien o con un ahorro. Aquí no, porque esa plata ya salió de otro lado.' },
           `En la hoja: ${soles(totHoja.saldo)} (ahí ${soles(fuera)} pagados con sobrantes o ahorros cuentan como gasto)`) : null),
     h('div', { class: 'meses-barras', role: 'group', 'aria-label': 'Lo que sobra o falta cada mes' },

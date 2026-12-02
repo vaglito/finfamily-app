@@ -1058,6 +1058,7 @@ function leerPresupuesto(display2D, valores2D, claveMes, notas2D) {
   var colsMeses = meses.map(function (m) { return colPorClave[m.clave]; });
 
   var filas = [];
+  var sobrantesPersonales = [];
   var totales = { ingresos: 0, gastos: 0, ahorros: 0, saldo: 0, saldoPersonal: 0 };
   var filasTotales = { ingresos: 0, gastos: 0, ahorros: 0, saldo: 0, saldoPersonal: 0 };
   var fase = 'ingresos'; // ingresos -> gastos -> fin
@@ -1066,6 +1067,12 @@ function leerPresupuesto(display2D, valores2D, claveMes, notas2D) {
     if (!concepto) continue;
     var n = normalizar(concepto);
     var filaValores = (valores2D && valores2D[i]) || [];
+    var sobrante = concepto.match(/^sobrante\s*[-–—:]\s*(.+)$/i);
+    if (sobrante) {
+      var saldoPersona = parsearMonto(celda_(filaValores, col));
+      if (saldoPersona !== null) sobrantesPersonales.push({ nombre: sobrante[1].trim(), saldo: saldoPersona });
+      continue;
+    }
     var total = tipoFilaTotal_(n);
     if (total) {
       var v = parsearMonto(celda_(filaValores, col));
@@ -1105,6 +1112,7 @@ function leerPresupuesto(display2D, valores2D, claveMes, notas2D) {
     columnas: columnas,
     colConcepto: colConcepto + 1,
     filas: filas,
+    sobrantesPersonales: sobrantesPersonales,
     filasTotales: filasTotales,
     totales: totales
   };
