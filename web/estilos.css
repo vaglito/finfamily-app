@@ -3228,7 +3228,13 @@ a.plastico:active, .mov:active, a.nav-proximo:active { filter: brightness(0.96);
 
 /* ---------- Popup Por confirmar: un voucher a la vez ---------- */
 button.aviso-pend { width: 100%; font: inherit; text-align: left; cursor: pointer; }
-.pend-dialogo { width: min(540px, calc(100vw - 24px)); }
+.hoja-modal.pend-dialogo[open] {
+  width: min(560px, calc(100% - 20px));
+  max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - max(10px, env(safe-area-inset-bottom)));
+  margin: auto;
+  padding: 0;
+  overscroll-behavior: contain;
+}
 .pend-caja { gap: 10px; }
 .pend-progreso { font-size: 0.82rem; }
 .pend-paso { display: flex; flex-direction: column; gap: 9px; }
@@ -3237,7 +3243,8 @@ button.aviso-pend { width: 100%; font: inherit; text-align: left; cursor: pointe
 .pend-pregunta { margin: 0; }
 .pend-dialogo .pend-tipo-movil { display: none; }
 .pend-dialogo .elige-tipo { margin: 0; gap: 6px; }
-.pend-dialogo .elige-tipo .opcion.chica { min-height: 38px; height: 38px; }
+.pend-dialogo .elige-tipo .opcion.chica { min-width: 0; min-height: 44px; height: auto; padding-block: 6px; }
+.pend-dialogo .elige-tipo .opcion-texto { overflow-wrap: anywhere; }
 .pend-dialogo .pend-caja { padding-block: 18px; }
 .pend-dialogo .pend.voucher { padding-block: 12px 10px; }
 .pend-dialogo .elige-tipo .opcion.chica[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--accion), 0 10px 18px -14px var(--accion); }
@@ -3253,6 +3260,10 @@ button.aviso-pend { width: 100%; font: inherit; text-align: left; cursor: pointe
 .pend-todos { flex: 0 1 auto; font-weight: 700; white-space: nowrap; }
 .pend-dialogo .pend { text-align: left; }
 .pend-dialogo .pend.compacto .vch-comercio strong { white-space: normal; overflow-wrap: anywhere; line-height: 1.15; }
+.pend-dialogo .pend.compacto .vch-detalle { display: flex; flex-wrap: wrap; gap: 2px 8px; white-space: normal; overflow-wrap: anywhere; }
+.pend-dialogo :is(.pend-tipo-movil, .pend-tarjeta) .sel-boton { min-height: 44px; padding-block: 8px; }
+.pend-dialogo .sel-texto { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+.pend-dialogo .sel-op { min-height: 44px; overflow-wrap: anywhere; }
 .pend-pie .pend-quien .opcion.quien.chica[aria-pressed="false"] .opcion-texto { display: none; }
 .pend-pie .pend-quien .opcion.quien.chica[aria-pressed="false"] { padding: 0 5px; opacity: 0.7; }
 @media (max-width: 519px) {
@@ -3260,23 +3271,23 @@ button.aviso-pend { width: 100%; font: inherit; text-align: left; cursor: pointe
   .inicio .pestanas .pest { flex: 1 1 auto; padding-inline: 6px; font-size: 0.82rem; }
   .inicio .buscar-compras { display: grid; }
   .buscar-compras [aria-live]:empty { display: none; }
-  .hoja-modal.pend-dialogo[open] { padding: 0; }
-  .pend-dialogo .pend-caja { padding-inline: 14px; }
+}
+@media (max-width: 600px), (max-height: 950px) {
+  body .hoja-modal.pend-dialogo .pend-caja { padding: 14px; gap: 8px; }
   .pend-dialogo .pend-tipo-movil { display: flex; }
-  .pend-dialogo .pend-pregunta, .pend-dialogo .elige-tipo { display: none; }
-  .pend-dialogo :is(.pend-tipo-movil, .pend-tarjeta) { margin: 0; gap: 4px; }
-  .pend-dialogo :is(.pend-tipo-movil, .pend-tarjeta) select { width: 100%; min-width: 0; min-height: 40px; }
+  .pend-dialogo :is(.pend-pregunta, .elige-tipo) { display: none; }
+  .pend-dialogo :is(.pend-tipo-movil, .pend-tarjeta) { margin: 0; gap: 4px; min-width: 0; }
+  .pend-dialogo .pend-tarjeta select { width: 100%; min-width: 0; min-height: 44px; }
   .pend-dialogo .pend-elige-origen { padding: 8px 10px; }
   .pend-elige-origen .pend-pase-botones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pend-elige-origen .pend-pase-botones .boton { justify-content: center; min-height: 40px; padding-inline: 4px; }
   .pend-dialogo .pend-acciones { flex-wrap: wrap; }
   .pend-dialogo .pend-ok { order: 1; flex: 1 1 100%; }
   .pend-dialogo .pend-todos { order: 2; flex: 1 1 100%; min-height: 40px; }
-  .pend-dialogo .pend-caja { padding-block: 14px; gap: 8px; }
   .pend-dialogo .pend-paso { gap: 7px; }
   .pend-dialogo .pend.voucher { margin-block: 8px 6px; }
   .pend-dialogo .pend-acciones { gap: 6px; }
-  .pend-pie { flex-wrap: nowrap; gap: 10px; }
+  .pend-pie { gap: 4px 10px; }
   .pend-pie .boton.enlace { font-size: 0.84rem; white-space: nowrap; }
   .pend-pie .pend-quien .opcion.quien.chica { padding-right: 8px; }
   .pend-dialogo .pend.compacto .vch-comercio strong { font-size: 0.84rem; }
@@ -3284,7 +3295,7 @@ button.aviso-pend { width: 100%; font: inherit; text-align: left; cursor: pointe
   .pend-dialogo .pend.compacto .vch-fila { gap: 10px; }
 }
 @media (max-width: 519px) and (max-height: 640px) {
-  .pend-dialogo .pend-caja { padding-block: 10px; }
+  body .hoja-modal.pend-dialogo .pend-caja { padding-block: 10px; }
   .pend-dialogo .pend-paso { gap: 6px; }
   .pend-dialogo .pend.voucher { margin-block: 4px; }
   .pend-dialogo .pend-acciones { flex-wrap: nowrap; }
@@ -3293,6 +3304,10 @@ button.aviso-pend { width: 100%; font: inherit; text-align: left; cursor: pointe
   .pend-dialogo .pend-acciones .boton { min-height: 42px; padding-inline: 6px; font-size: 0.8rem; }
 }
 @media (max-width: 370px) {
+  .pend-dialogo .pend.compacto .vch-fila { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 4px 8px; }
+  .pend-dialogo .pend.compacto .pend-ico { align-self: start; }
+  .pend-dialogo .pend.compacto .pend-ico .cat-ico { width: 32px; height: 32px; }
+  .pend-dialogo .pend.compacto .pend-monto { grid-column: 2; justify-self: end; }
   .pend-dialogo .pend-pie .pend-quien .opcion-texto { display: none; }
   .pend-dialogo .pend-pie .pend-quien .opcion.quien.chica { padding-inline: 5px; }
 }

@@ -7,7 +7,7 @@ import { API_URL } from './config.js';
 // La app aparte para registrar gastos (gasto.html) usa este mismo código en modo "gasto".
 const SOLO_GASTO = document.documentElement.dataset.app === 'gasto';
 // Versión de esta copia de la app: se sube junto con la de sw.js en cada publicación (ver revisarVersionPublicada).
-const VERSION_APP = 'finfamily-v199';
+const VERSION_APP = 'finfamily-v200';
 // Gasto rápido en computadora: abre la misma pantalla "Nuevo gasto" de la app (pedido del usuario, v151).
 // Solo en una computadora de verdad (mouse, sin pantalla táctil) y nunca en la app instalada: en el celular, aunque
 // sea ancho o esté en modo escritorio, gasto.html se queda para poder instalarse como app de gastos rápidos.
@@ -4894,7 +4894,9 @@ async function abrirPendientes() {
       h('div', { class: 'vch-fila' },
         h('span', { class: 'pend-ico' }, catIco(sugerido || 'otro'), chipTC(deb ? claseDebito(deb.banco) : directo ? 'HORMIGA' : id, 'mini insignia')),
         h('div', { class: 'vch-comercio' }, h('strong', {}, comercioDe(p).toUpperCase()),
-          h('span', { class: 'vch-detalle' }, `${emisor}${p.ultimos4 ? ' ···· ' + p.ultimos4 : ''} · ${fechaCorta(p.fecha)}${hora ? ' · ' + hora : ''}`)),
+          h('span', { class: 'vch-detalle' },
+            h('span', {}, `${emisor}${p.ultimos4 ? ' ···· ' + p.ultimos4 : ''}`),
+            h('span', {}, `${fechaCorta(p.fecha)}${hora ? ' · ' + hora : ''}`))),
         h('strong', { class: 'pend-monto' }, montoDe(p))));
     if (!sinMovimiento()) ticket.classList.add('entra');
     let cajaElige = null;
@@ -4908,7 +4910,12 @@ async function abrirPendientes() {
     const chips = h('div', { class: 'elige-tipo' }, conceptos.map((c) => h('button', { type: 'button', class: 'opcion chica', disabled: dolar, 'aria-pressed': String(c === sugerido), onclick: () => confirmar(c) },
       catIco(c), h('span', { class: 'opcion-texto' }, c))));
     const tipoMovil = h('label', { class: 'campo pend-tipo-movil' }, 'Tipo de gasto',
-      h('select', { disabled: dolar, onchange: (e) => { p._concepto = e.target.value; pintar(); } },
+      h('select', { 'aria-label': 'Tipo de gasto', disabled: dolar, onchange: (e) => {
+        p._concepto = e.target.value;
+        pintar();
+        selectPropio(paso.querySelector('.pend-tipo-movil select'));
+        paso.querySelector('.pend-tipo-movil .sel-boton')?.focus({ preventScroll: true });
+      } },
         h('option', { value: '', selected: !sugerido }, 'Elige el tipo de gasto'),
         ...conceptos.map((c) => h('option', { value: c, selected: c === sugerido }, c))));
     const botonesP = personas.length > 1 ? personas.map((n) => h('button', { type: 'button', class: 'opcion quien chica', title: nombreCorto(n), 'aria-pressed': String(n === quienDe(p)), onclick: () => {
@@ -4916,7 +4923,7 @@ async function abrirPendientes() {
     } }, avatar(n, 'mini'), h('span', { class: 'opcion-texto' }, nombreCorto(n)))) : [];
     const nListos = listos().length;
     const btnPrincipal = sugerido && !dolar
-      ? h('button', { type: 'button', class: 'boton primario pend-ok', disabled: credito && (faltaOrigen(p) || faltaTarjeta(p)), onclick: () => confirmar(sugerido) }, icono('check'), `Confirmar · ${sugerido}`)
+      ? h('button', { type: 'button', class: 'boton primario pend-ok', disabled: credito && (faltaOrigen(p) || faltaTarjeta(p)), onclick: () => confirmar(sugerido) }, icono('check'), 'Confirmar compra')
       : null;
     const btnTodos = nListos >= 2 ? h('button', { type: 'button', class: 'boton pend-todos', onclick: () => {
       if (paso.classList.contains('ocupado')) return;
@@ -4931,7 +4938,7 @@ async function abrirPendientes() {
       chips,
       tipoMovil,
       candidatas.length > 1 ? h('label', { class: 'campo pend-tarjeta' }, 'Tarjeta de la compra',
-        h('select', { onchange: (e) => { p._tarjeta = e.target.value; pintar(); } },
+        h('select', { 'aria-label': 'Tarjeta de la compra', onchange: (e) => { p._tarjeta = e.target.value; pintar(); } },
           h('option', { value: '', selected: !p._tarjeta }, 'Elige la tarjeta'),
           ...candidatas.map((t) => h('option', { value: t.id, selected: p._tarjeta === t.id }, nombreTC(t.id))))) : null,
       credito && motorBolsas() ? h('div', { class: 'pend-elige-origen' },
@@ -4939,11 +4946,11 @@ async function abrirPendientes() {
         h('div', { class: 'pend-pase-botones' }, ...[['', 'Compartido'], ['P', 'Personal']].map(([valor, texto]) =>
           h('button', { type: 'button', class: `boton chico${p._origen === valor ? ' primario' : ''}`,
             'aria-pressed': String(p._origen === valor), onclick: () => { p._origen = valor; pintar(); } }, texto)))) :
-      faltaOrigen(p) ? (cajaElige = h('div', { class: 'pend-elige-origen' },
+      !credito && faltaOrigen(p) ? (cajaElige = h('div', { class: 'pend-elige-origen' },
         h('span', {}, `Pagaste con ${deb ? 'débito' : directo === 'YAPE' ? 'Yape (cuenta BCP)' : 'Plin (cuenta Interbank)'}. ¿De dónde sale?`),
         h('div', { class: 'pend-pase-botones' },
           h('button', { type: 'button', class: 'boton chico', onclick: () => { p._origen = ''; p._origenManual = true; pintar(); } }, icono('inicio'), 'Compartido'),
-          h('button', { type: 'button', class: 'boton chico', onclick: () => { p._origen = 'P'; p._origenManual = true; pintar(); } }, avatar(quienDe(p), 'mini'), `Personal · ${nombreCorto(quienDe(p))}`)))) : motorBolsas() ? (() => {
+          h('button', { type: 'button', class: 'boton chico', onclick: () => { p._origen = 'P'; p._origenManual = true; pintar(); } }, avatar(quienDe(p), 'mini'), `Personal · ${nombreCorto(quienDe(p))}`)))) : !credito && motorBolsas() ? (() => {
         const apartP = (directoDe(p) || deb) && !lineaDeBilletera(directoDe(p)) ? apartadoDeConcepto(sugerido) : null;
         const ops = () => opcionesOrigen(quienDe(p), !!directoDe(p) || !!deb, '', lineaDeBilletera(directoDe(p)) ? directoDe(p) : null, apartP);
         const actual = () => (apartP && !p._origenManual ? ops()[0] : ops().find((o) => (o.valor.startsWith('P:') ? 'P' : o.valor) === (p._origen || '')) || ops()[0]);
