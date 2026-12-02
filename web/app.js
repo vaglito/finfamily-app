@@ -7,7 +7,7 @@ import { API_URL } from './config.js';
 // La app aparte para registrar gastos (gasto.html) usa este mismo código en modo "gasto".
 const SOLO_GASTO = document.documentElement.dataset.app === 'gasto';
 // Versión de esta copia de la app: se sube junto con la de sw.js en cada publicación (ver revisarVersionPublicada).
-const VERSION_APP = 'finfamily-v198';
+const VERSION_APP = 'finfamily-v199';
 // Gasto rápido en computadora: abre la misma pantalla "Nuevo gasto" de la app (pedido del usuario, v151).
 // Solo en una computadora de verdad (mouse, sin pantalla táctil) y nunca en la app instalada: en el celular, aunque
 // sea ancho o esté en modo escritorio, gasto.html se queda para poder instalarse como app de gastos rápidos.
@@ -1415,16 +1415,20 @@ function icono(nombre) {
 // ---------- Datos guardados en el equipo ----------
 
 // Cada dato guardado lleva el correo de su dueño: otra cuenta en el mismo equipo no lo ve.
+function claveCache(clave) {
+  return 'ff:c:' + clave + (clave === 'pendientes' || clave === 'inicio' ? ':personal' : '');
+}
+
 function guardarCache(clave, datos) {
   const email = emailSesion();
   if (!email) return;
-  try { localStorage.setItem('ff:c:' + clave, JSON.stringify({ ts: Date.now(), email, datos })); } catch { /* lleno o bloqueado */ }
+  try { localStorage.setItem(claveCache(clave), JSON.stringify({ ts: Date.now(), email, datos })); } catch { /* lleno o bloqueado */ }
 }
 function leerCache(clave) {
   const email = emailSesion();
   if (!email) return null;
   try {
-    const v = localStorage.getItem('ff:c:' + clave);
+    const v = localStorage.getItem(claveCache(clave));
     const c = v ? JSON.parse(v) : null;
     return c && c.email === email ? c : null;
   } catch { return null; }
@@ -1455,13 +1459,16 @@ function anotarVersionMotor(d) {
   }
 }
 async function cargarCrudo(accion, datos, clave) {
+  const email = emailSesion();
   try {
-    const d = await llamarApi(accion, datos);
+    const d = await llamarApi(accion, datos, { email });
+    if (email !== emailSesion()) throw new Error('La sesión cambió.');
     guardarCache(clave, d);
     anotarVersionMotor(d);
     estado.pideLogin = false;
     return { datos: d, ts: null };
   } catch (e) {
+    if (email !== emailSesion()) throw e;
     if (e.codigo === 'no_autorizado') {
       estado.pideLogin = true;
       if (e.rechazada) borrarCaches(); // el servidor rechazó la cuenta incluso con un token nuevo
@@ -2556,7 +2563,7 @@ async function abrirCuadre() {
   ]);
   const tarjetas = rt?.datos?.tarjetas || [];
   let cuadres = rc?.datos?.cuadres || {};
-  const pendientes = (rp?.datos?.pendientes || estado.ultimosPendientes || []).filter((p) => !p.moneda || p.moneda === 'PEN');
+  const pendientes = (rp?.datos?.pendientes || pendientesEnMemoria() || []).filter((p) => !p.moneda || p.moneda === 'PEN');
   const tcs = tarjetas.filter((t) => t.id !== 'HORMIGA' && (t.estados || []).length);
   const hormiga = consumosDe(tarjetas, (t) => t.id === 'HORMIGA').filter((c) => !c.fecha || c.fecha <= hoyISO());
   let modo = tcs.length ? 'tc' : 'debito';
@@ -4700,11 +4707,13 @@ function botonBuscarCompras(gmailPersonal) {
       }
       borrarCaches(['pendientes']);
       const bandeja = await cargar('pendientes', {}, 'pendientes');
-      estado.ultimosPendientes = bandeja.datos.pendientes || [];
+      if (email !== emailSesion()) return;
+      const lista = bandeja.datos.pendientes || [];
+      estado.bandejaPendientes = { email, lista };
       estadoBusqueda.textContent = !r.agregados ? 'No encontré compras nuevas.'
         : r.agregados === 1 ? 'Encontré una compra nueva.' : `Encontré ${r.agregados} compras nuevas.`;
       if (lote?.hayMas) estadoBusqueda.textContent += ' Revisé los 35 avisos más recientes de la última semana.';
-      if (estado.ultimosPendientes.length) await abrirPendientes();
+      if (lista.length) await abrirPendientes();
     } catch (error) {
       estadoBusqueda.textContent = mensajeError(error, 'No se pudo buscar compras en Gmail.');
     } finally { liberarBoton(boton, etiqueta); }
@@ -4714,7 +4723,12 @@ function botonBuscarCompras(gmailPersonal) {
     estadoBusqueda);
 }
 
+function pendientesEnMemoria() {
+  return estado.bandejaPendientes?.email === emailSesion() ? estado.bandejaPendientes?.lista : null;
+}
+
 function avisoPendientes(cuantos) {
+  const email = emailSesion();
   const texto = h('strong', {});
   const total = h('span', { class: 'aviso-pend-total' });
   const caja = h('button', { type: 'button', class: 'aviso-pend revelar', hidden: true, onclick: () => abrirPendientes() },
@@ -4728,16 +4742,18 @@ function avisoPendientes(cuantos) {
     const suma = (lista || []).filter((p) => !p.moneda || p.moneda === 'PEN').reduce((s, p) => s + (Number(p.monto) || 0), 0);
     total.textContent = lista && suma ? soles(suma) : '';
   };
-  if (Array.isArray(estado.ultimosPendientes)) pintar(estado.ultimosPendientes.length, estado.ultimosPendientes);
+  const anteriores = pendientesEnMemoria();
+  if (anteriores) pintar(anteriores.length, anteriores);
   else pintar(Number(cuantos) || 0, null);
   cargarRapido('pendientes', {}, 'pendientes').then((rp) => {
+    if (email !== emailSesion()) return;
     const lista = (rp?.datos?.pendientes || []).slice();
-    estado.ultimosPendientes = lista;
+    estado.bandejaPendientes = { email, lista };
     pintar(lista.length, lista);
     const vistos = pendientesVistos();
     // Se espera a que Inicio termine de pintarse; si la persona ya se fue a otra pantalla, no se abre.
     if (lista.some((p) => !vistos.includes(p.id))) setTimeout(() => {
-      if (document.querySelector('.aviso-pend:not([hidden])') && !document.querySelector('dialog[open]')) abrirPendientes();
+      if (email === emailSesion() && document.querySelector('.aviso-pend:not([hidden])') && !document.querySelector('dialog[open]')) abrirPendientes();
     }, 700);
   }).catch(() => { /* se queda el número que vino con Inicio */ });
   return caja;
@@ -4747,12 +4763,14 @@ function avisoPendientes(cuantos) {
 // Tocar un tipo de gasto confirma y pasa al siguiente (un toque por consumo); "Confirmar los N" hace todos de golpe.
 // El envío a la hoja va por detrás, en fila: la persona no espera a cada uno.
 async function abrirPendientes() {
+  const email = emailSesion();
   if (document.querySelector('dialog.pend-dialogo')) return;
   if (!(leerCache('config')?.datos?.conceptos || []).length) await cargarRapido('config', {}, 'config').catch(() => null);
+  if (email !== emailSesion()) return;
   const conceptos = leerCache('config')?.datos?.conceptos || [];
   const personas = responsables();
   const yo = usuarioActual()?.nombre || '';
-  const cola = (estado.ultimosPendientes || []).slice();
+  const cola = (pendientesEnMemoria() || []).slice();
   if (!cola.length) return;
   marcarPendientesVistos(cola);
   let enVuelo = 0, huboCambios = false, envios = Promise.resolve(), cerrado = false;
@@ -4788,7 +4806,12 @@ async function abrirPendientes() {
   const faltaOrigen = (p, concepto) => motorBolsas() && p._origen === undefined
     && (creditoDe(p) || ((!!debitoDe(p) || !!CUENTA_DE_MEDIO[directoDe(p)]) && !apartadoDeConcepto(concepto ?? sugeridoDe(p))));
   const listos = () => cola.filter((p) => sugeridoDe(p) && !enDolares(p) && !faltaOrigen(p) && !faltaTarjeta(p));
-  const sacarDeMemoria = (p) => { if (Array.isArray(estado.ultimosPendientes)) estado.ultimosPendientes = estado.ultimosPendientes.filter((x) => x.id !== p.id); borrarCaches(['pendientes']); };
+  const sacarDeMemoria = (p) => {
+    if (email !== emailSesion()) return;
+    const lista = pendientesEnMemoria();
+    if (lista) estado.bandejaPendientes = { email, lista: lista.filter((x) => x.id !== p.id) };
+    borrarCaches(['pendientes']);
+  };
   const devolver = (p, nota) => { p._nota = nota; cola.push(p); if (!cerrado && cola.length === 1) pintar(); else if (!cerrado) refrescarProgreso(); };
 
   // Envíos en fila, por detrás.
@@ -4805,7 +4828,7 @@ async function abrirPendientes() {
     if (p._cuotas?.cuotas > 1) { datos.cuotas = p._cuotas.cuotas; if (p._cuotas.montoCuota > 0) datos.montoCuota = p._cuotas.montoCuota; }
     envios = envios.then(async () => {
       try {
-        const res = await llamarApi('confirmarPendiente', datos, { email: emailSesion() });
+        const res = await llamarApi('confirmarPendiente', datos, { email });
         if (res?.posibleDuplicado) {
           const c = res.coincidencia || {};
           p._repetido = true; p._concepto = concepto;
@@ -4818,7 +4841,7 @@ async function abrirPendientes() {
   const descartarEnvio = (p) => {
     enVuelo++; huboCambios = true;
     envios = envios.then(async () => {
-      try { await llamarApi('descartarPendiente', { id: p.id }, { email: emailSesion() }); sacarDeMemoria(p); }
+      try { await llamarApi('descartarPendiente', { id: p.id }, { email }); sacarDeMemoria(p); }
       catch (e) { devolver(p, mensajeError(e, 'No se pudo descartar.')); }
       enVuelo--; alTerminarEnvios();
     });
@@ -8523,11 +8546,13 @@ async function arrancar() {
   }, 2500);
   if ('serviceWorker' in navigator) {
     // Si la app ya estaba abierta cuando se publicó una versión nueva, se avisa con un botón para actualizar.
-    const habiaVersion = !!navigator.serviceWorker.controller;
+    let controlador = navigator.serviceWorker.controller;
     const abiertaDesde = Date.now();
-    navigator.serviceWorker.register('./sw.js').then((reg) => { estado.registroSW = reg; }).catch(() => {});
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => { estado.registroSW = reg; }).catch(() => {});
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!habiaVersion) return;
+      const anterior = controlador;
+      controlador = navigator.serviceWorker.controller;
+      if (!anterior || !controlador || anterior === controlador) return;
       // Recién abierta: pudo cargar la versión anterior guardada (si GitHub tardó). Se recarga sola una vez, si no hay nada a medio editar.
       if (Date.now() - abiertaDesde < 60000) {
         let ya = false;

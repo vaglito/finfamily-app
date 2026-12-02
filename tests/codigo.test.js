@@ -24,6 +24,7 @@ const USUARIOS = {
   'persona-b@example.test': { nombre: 'PersonaB', clave: 'B' }
 };
 const TOKEN_PERSONA_A = 'token-PersonaA';
+const TOKEN_PERSONA_B = 'token-PersonaB';
 const TOKEN_GREEN_PRUEBA = 'd75b3a66374942c5b3c019c698abc2067e151558acbd412345';
 const TOKEN_META_PRUEBA = 'EAAprueba0123456789abcdefghijklmnopqrstuvwxyz';
 const ID = 'prueba-0001';
@@ -182,7 +183,8 @@ function hojaPresupuesto(opciones) {
 function crearMotor(config) {
   const c = config || {};
   const hojas = c.hojas || [];
-  const propiedades = Object.assign({ CLIENT_ID, USUARIOS: JSON.stringify(USUARIOS), SHEET_ID: 'id-hoja-ficticio' }, c.propiedades || {});
+  const propiedades = Object.assign({ CLIENT_ID, USUARIOS: JSON.stringify(USUARIOS), SHEET_ID: 'id-hoja-ficticio',
+    CORREO_LECTOR: 'persona-a@example.test' }, c.propiedades || {});
   const correos = [];
   const whatsapps = [];
   const metaLlamadas = [];
@@ -319,7 +321,8 @@ function crearMotor(config) {
           return { getResponseCode: () => 200, getContentText: () => (mala ? '<p>APIKey is invalid. Please check</p>' : '<p>Message queued. You will receive it in a few seconds.</p>') };
         }
         const token = decodeURIComponent(String(url).split('id_token=')[1] || '');
-        const email = token === TOKEN_PERSONA_A ? 'persona-a@example.test' : (token === 'token-extrano' ? 'otro@example.com' : null);
+        const email = { [TOKEN_PERSONA_A]: 'persona-a@example.test', [TOKEN_PERSONA_B]: 'persona-b@example.test',
+          'token-extrano': 'otro@example.com' }[token];
         if (!email) return { getResponseCode: () => 400, getContentText: () => '{}' };
         const info = {
           aud: CLIENT_ID, email, email_verified: 'true', iss: 'https://accounts.google.com',
@@ -384,7 +387,7 @@ test('version: informa la lista de acciones; inicio y config traen la versión i
     new HojaFalsa('Configuración', [['Conceptos de Gasto', 'Responsable'], ['Limpieza', 'PersonaB']])]) });
   const r = m.llamar('version', {});
   assert.equal(r.ok, true);
-  assert.equal(r.datos.version, '1.34.0');
+  assert.equal(r.datos.version, '1.35.0');
   for (const a of ['desmarcarPagado', 'editarPresupuesto', 'ahorros', 'version', 'marcarPagado', 'inicio',
     'pendientes', 'confirmarPendiente', 'descartarPendiente', 'ajustesAvisos', 'guardarAjustesAvisos', 'datosTarjetas', 'guardarDatosTarjeta']) {
     assert.ok(r.datos.acciones.includes(a), 'falta la acción ' + a);
@@ -989,6 +992,10 @@ test('importarComprasGmail usa la sesión, guarda datos mínimos y conserva un �
   assert.equal(hoja.valores.length, 2);
   assert.deepEqual(hoja.valores[1].slice(0, 10), ['1234abcdeff0', '2026-11-08', 'IBK', 'IBK_B',
     'CAFÉ DE PRUEBA', 18.37, 'PEN', '5566', 'PersonaA', 'Pendiente']);
+  const otra = { ...compra, id: '1234abcdeff1', comercio: 'LIBRERÍA DE PRUEBA' };
+  assert.equal(m.llamar('importarComprasGmail', { compras: [otra] }, TOKEN_PERSONA_B).datos.agregados, 1);
+  assert.deepEqual(m.llamar('pendientes', {}, TOKEN_PERSONA_A).datos.pendientes.map(p => p.id), [compra.id]);
+  assert.deepEqual(m.llamar('pendientes', {}, TOKEN_PERSONA_B).datos.pendientes.map(p => p.id), [otra.id]);
   assert.doesNotMatch(JSON.stringify(hoja.valores), /Otra persona|Texto privado|Token privado/);
   assert.equal(m.consultasGmail.length, 0);
 });
@@ -1051,7 +1058,7 @@ test('leerCorreosDeBancos: una segunda pasada no duplica (ni por etiqueta ni por
 
 // ---------- pendientes / confirmarPendiente / descartarPendiente ----------
 
-test('pendientes e inicio.pendientes: solo los pendientes, más recientes primero; sin hoja, lista vacía', () => {
+test('pendientes e inicio.pendientes separan las cuentas; una cuenta no puede confirmar ni descartar avisos de la otra', () => {
   const sinHoja = motorCompleto();
   assert.deepEqual(sinHoja.llamar('pendientes', {}).datos, { pendientes: [], total: 0 });
   assert.equal(sinHoja.llamar('inicio', {}).datos.pendientes, 0);
@@ -1059,13 +1066,20 @@ test('pendientes e inicio.pendientes: solo los pendientes, más recientes primer
   const m = motorConCorreos();
   m.contexto.leerCorreosDeBancos();
   const r = m.llamar('pendientes', {});
-  assert.equal(r.datos.total, 3);
-  assert.deepEqual(r.datos.pendientes.map((p) => p.id), ['msg-ibk-1', 'msg-ibk-usd', 'msg-bcp-1']);
-  assert.deepEqual(r.datos.pendientes[0], {
+  assert.equal(r.datos.total, 2);
+  assert.deepEqual(r.datos.pendientes.map((p) => p.id), ['msg-ibk-usd', 'msg-bcp-1']);
+  const b = m.llamar('pendientes', {}, TOKEN_PERSONA_B);
+  assert.equal(b.datos.total, 1);
+  assert.deepEqual(b.datos.pendientes[0], {
     id: 'msg-ibk-1', fecha: '2026-11-09', banco: 'IBK', tarjeta: 'IBK_B', comercio: 'TOTTUS LA MARINA', monto: 45, moneda: 'PEN',
     ultimos4: '5566', responsable: 'PersonaB', fechaCorreo: '2026-11-09 13:40', medioSugerido: 'TC_IBK'
   });
-  assert.equal(m.llamar('inicio', {}).datos.pendientes, 3);
+  assert.equal(m.llamar('inicio', {}).datos.pendientes, 2);
+  assert.equal(m.llamar('inicio', {}, TOKEN_PERSONA_B).datos.pendientes, 1);
+  const noVisible = m.llamar('descartarPendiente', { id: 'inexistente' });
+  assert.deepEqual(m.llamar('descartarPendiente', { id: 'msg-ibk-1' }), noVisible);
+  assert.deepEqual(m.llamar('confirmarPendiente', { idCliente: ID, id: 'msg-bcp-1', concepto: 'Supermercado' }, TOKEN_PERSONA_B), noVisible);
+  assert.ok(hojaDe(m, 'Por confirmar').valores.slice(1).every(f => f[9] === 'Pendiente'));
 });
 
 test('confirmarPendiente: registra el gasto como "registrar" y marca la fila como Confirmado', () => {
@@ -1082,7 +1096,7 @@ test('confirmarPendiente: registra el gasto como "registrar" y marca la fila com
   assert.equal(bcp.valores[2][8], 'Pendiente');
   assert.equal(bcp.valores[2][10], idDeCorreo('msg-bcp-1'));
   assert.equal(hojaDe(m, 'Por confirmar').valores[1][9], 'Confirmado');
-  assert.equal(m.llamar('pendientes', {}).datos.total, 2);
+  assert.equal(m.llamar('pendientes', {}).datos.total, 1);
 
   // Ya confirmado: no se registra dos veces.
   assert.deepEqual(m.llamar('confirmarPendiente', { idCliente: 'prueba-0002', id: 'msg-bcp-1', concepto: 'Supermercado' }).datos,
@@ -1091,7 +1105,7 @@ test('confirmarPendiente: registra el gasto como "registrar" y marca la fila com
 
   // Con responsable, descripción, nota y medio propios.
   const r2 = m.llamar('confirmarPendiente', { idCliente: 'prueba-0003', id: 'msg-ibk-1', concepto: 'Delivery',
-    responsable: 'PersonaB', descripcion: 'Compras Tottus', nota: 'del correo', medio: 'TC_IBK' });
+    responsable: 'PersonaB', descripcion: 'Compras Tottus', nota: 'del correo', medio: 'TC_IBK' }, TOKEN_PERSONA_B);
   assert.deepEqual(r2.datos, { confirmado: true, hoja: 'TC IBK', fila: 3 });
   const ibk = hojaDe(m, 'TC IBK');
   assert.deepEqual([ibk.valores[2][0], ibk.valores[2][4], ibk.valores[2][9], ibk.valores[2][7].getDate()], ['PersonaB', 'Compras Tottus', 'del correo', 20]);
@@ -1104,9 +1118,9 @@ test('búsqueda manual y lector automático comparten avisos y guardan cada comp
   assert.equal(m.llamar('buscarCompras', {}).datos.agregados, 3);
   assert.equal(m.hilos.flatMap((hilo) => hilo.etiquetas).length, 0);
   const personal = { idCliente: ID, id: 'msg-bcp-1', concepto: 'Supermercado', origen: 'P:PersonaA' };
-  const compartido = { idCliente: ID, id: 'msg-ibk-1', concepto: 'Supermercado', origen: '' };
+  const compartido = { idCliente: ID, id: 'msg-ibk-1', concepto: 'Supermercado', responsable: 'PersonaA', origen: '' };
   assert.equal(m.llamar('confirmarPendiente', personal).datos.confirmado, true);
-  assert.equal(m.llamar('confirmarPendiente', compartido).datos.confirmado, true);
+  assert.equal(m.llamar('confirmarPendiente', compartido, TOKEN_PERSONA_B).datos.confirmado, true);
   assert.equal(m.llamar('confirmarPendiente', { ...personal, idCliente: 'prueba-0002' }).datos.yaEstaba, true);
   assert.equal(m.contexto.leerCorreosDeBancos().agregados, 0);
   assert.equal(m.llamar('buscarCompras', {}).datos.agregados, 0);
@@ -1143,7 +1157,7 @@ test('confirmarPendiente: dólares, concepto desconocido, medio que no es tarjet
   // Nada de eso escribió en las hojas ni cambió estados.
   assert.deepEqual(hojaDe(m, 'TC BCP').escrituras, []);
   assert.ok(hojaDe(m, 'Por confirmar').valores.slice(1).every((f) => f[9] === 'Pendiente'));
-  assert.equal(m.llamar('pendientes', {}).datos.total, 3);
+  assert.equal(m.llamar('pendientes', {}).datos.total, 2);
 });
 
 test('confirmarPendiente: un gasto grande confirmado avisa por correo; un posible duplicado pregunta antes', () => {
@@ -1156,12 +1170,12 @@ test('confirmarPendiente: un gasto grande confirmado avisa por correo; un posibl
 
   // El mismo gasto registrado antes a mano: parece repetido y la fila sigue Pendiente.
   m.llamar('registrar', { idCliente: 'prueba-0010', monto: 45, medio: 'TC_IBK', concepto: 'Delivery', descripcion: 'TOTTUS LA MARINA', fecha: '2026-11-09' });
-  const dup = m.llamar('confirmarPendiente', { idCliente: 'prueba-0011', id: 'msg-ibk-1', concepto: 'Delivery' });
+  const dup = m.llamar('confirmarPendiente', { idCliente: 'prueba-0011', id: 'msg-ibk-1', concepto: 'Delivery', responsable: 'PersonaA' }, TOKEN_PERSONA_B);
   assert.equal(dup.datos.confirmado, false);
   assert.equal(dup.datos.posibleDuplicado, true);
   assert.equal(dup.datos.coincidencia.monto, 45);
   assert.equal(hojaDe(m, 'Por confirmar').valores[2][9], 'Pendiente');
-  const forzado = m.llamar('confirmarPendiente', { idCliente: 'prueba-0011', id: 'msg-ibk-1', concepto: 'Delivery', confirmarDuplicado: true });
+  const forzado = m.llamar('confirmarPendiente', { idCliente: 'prueba-0011', id: 'msg-ibk-1', concepto: 'Delivery', responsable: 'PersonaA', confirmarDuplicado: true }, TOKEN_PERSONA_B);
   assert.equal(forzado.datos.confirmado, true);
   assert.equal(hojaDe(m, 'Por confirmar').valores[2][9], 'Confirmado');
 });
@@ -1171,7 +1185,7 @@ test('descartarPendiente: marca Descartado sin registrar nada; un confirmado no 
   m.contexto.leerCorreosDeBancos();
   assert.deepEqual(m.llamar('descartarPendiente', { id: 'msg-ibk-usd' }), { ok: true, datos: { descartado: true } });
   assert.equal(hojaDe(m, 'Por confirmar').valores[3][9], 'Descartado');
-  assert.equal(m.llamar('pendientes', {}).datos.total, 2);
+  assert.equal(m.llamar('pendientes', {}).datos.total, 1);
   assert.deepEqual(m.llamar('descartarPendiente', { id: 'msg-ibk-usd' }).datos, { descartado: true }, 'descartar dos veces no molesta');
   m.llamar('confirmarPendiente', { idCliente: ID, id: 'msg-bcp-1', concepto: 'Supermercado' });
   assert.deepEqual(m.llamar('descartarPendiente', { id: 'msg-bcp-1' }).datos, { descartado: false, yaEstaba: true });
@@ -1534,13 +1548,13 @@ test('con el catálogo guardado, Interbank sigue compartiendo hoja y el lector a
   m.llamar('registrar', Object.assign({}, GASTO, { responsable: 'PersonaB' }));
   assert.equal(hojaDe(m, 'TC IBK').valores[2][7].getDate(), 20, 'IBK_B vence el 20');
   m.contexto.leerCorreosDeBancos();
-  const p = m.llamar('pendientes', {}).datos.pendientes.find((x) => x.id === 'msg-ibk-1');
+  const p = m.llamar('pendientes', {}, TOKEN_PERSONA_B).datos.pendientes.find((x) => x.id === 'msg-ibk-1');
   assert.deepEqual([p.tarjeta, p.responsable, p.medioSugerido], ['IBK_B', 'PersonaB', 'TC_IBK']);
   // Si se quita la Interbank de PersonaB, el mismo correo va a la de PersonaA.
   const m2 = motorConCorreos();
   m2.llamar('quitarTarjeta', { id: 'IBK_B', forzar: true });
   m2.contexto.leerCorreosDeBancos();
-  const q = m2.llamar('pendientes', {}).datos.pendientes.find((x) => x.id === 'msg-ibk-1');
+  const q = m2.llamar('pendientes', {}, TOKEN_PERSONA_B).datos.pendientes.find((x) => x.id === 'msg-ibk-1');
   // Sin la tarjeta de PersonaB, el correo igual la saluda a ella: queda a su nombre (con la tarjeta de PersonaA).
   assert.deepEqual([q.tarjeta, q.responsable], ['IBK_P', 'PersonaB']);
 });
@@ -2264,10 +2278,10 @@ test('reintento con el mismo idCliente no duplica aunque la fila tenga sufijo de
   assert.equal(m.correos.length, 0);
 });
 
-test('confirmarPendiente hereda la tarjeta que identificó el lector: correo de la tarjeta de PersonaB confirmado por PersonaA', () => {
+test('PersonaB confirma su aviso con la tarjeta detectada y puede asignar el gasto a PersonaA', () => {
   const m = motorConCorreos();
   m.contexto.leerCorreosDeBancos(); // msg-ibk-1: **** 5566 = Interbank de PersonaB
-  const r = m.llamar('confirmarPendiente', { idCliente: ID, id: 'msg-ibk-1', concepto: 'Delivery' }); // responsable: PersonaA (sesión)
+  const r = m.llamar('confirmarPendiente', { idCliente: ID, id: 'msg-ibk-1', concepto: 'Delivery', responsable: 'PersonaA' }, TOKEN_PERSONA_B);
   assert.deepEqual(r.datos, { confirmado: true, hoja: 'TC IBK', fila: 3, tarjeta: 'IBK_B', prestada: true });
   const f = hojaDe(m, 'TC IBK').valores[2];
   assert.deepEqual([f[0], f[COL_ID_FORM], f[7].getDate()], ['PersonaA', idDeCorreo('msg-ibk-1') + '|TC:IBK_B', 20]);
@@ -2289,7 +2303,7 @@ test('confirmarPendiente: si el lector solo adivinó la tarjeta (dígitos descon
   const ibk = hojaDe(m, 'TC IBK');
   assert.deepEqual([ibk.valores[2][0], ibk.valores[2][COL_ID_FORM], ibk.valores[2][7].getDate()], ['PersonaB', idDeCorreo('msg-ibk-x'), 20]);
   // Tarjeta explícita al confirmar: PersonaB con la tarjeta de PersonaA.
-  const r2 = m.llamar('confirmarPendiente', { idCliente: 'prueba-0002', id: 'msg-ibk-1', concepto: 'Delivery', responsable: 'PersonaB', tarjeta: 'IBK_P' });
+  const r2 = m.llamar('confirmarPendiente', { idCliente: 'prueba-0002', id: 'msg-ibk-1', concepto: 'Delivery', responsable: 'PersonaB', tarjeta: 'IBK_P' }, TOKEN_PERSONA_B);
   assert.deepEqual(r2.datos, { confirmado: true, hoja: 'TC IBK', fila: 4, tarjeta: 'IBK_P', prestada: true });
   assert.deepEqual([ibk.valores[3][0], ibk.valores[3][COL_ID_FORM], ibk.valores[3][7].getDate()], ['PersonaB', idDeCorreo('msg-ibk-1') + '|TC:IBK_P', 15]);
   // Tarjeta que no es del medio: error y el pendiente sigue pendiente.
@@ -2522,7 +2536,7 @@ test('confirmarPendiente con origen: el consumo del correo queda anotado como de
   assert.deepEqual(r.datos, { confirmado: true, hoja: 'TC BCP', fila: 3, origen: 'P:PersonaA' });
   assert.equal(hojaDe(m, 'TC BCP').valores[2][COL_ID_FORM], idDeCorreo('msg-bcp-1') + OR_PERSONA_A);
   // Tarjeta heredada del lector + origen ahorro en el mismo consumo.
-  const r2 = m.llamar('confirmarPendiente', { idCliente: 'prueba-0002', id: 'msg-ibk-1', concepto: 'Delivery', origen: 'A:Fondo de emergencia' });
+  const r2 = m.llamar('confirmarPendiente', { idCliente: 'prueba-0002', id: 'msg-ibk-1', concepto: 'Delivery', responsable: 'PersonaA', origen: 'A:Fondo de emergencia' }, TOKEN_PERSONA_B);
   assert.deepEqual(r2.datos, { confirmado: true, hoja: 'TC IBK', fila: 3, tarjeta: 'IBK_B', prestada: true, origen: 'A:Fondo de Emergencia' });
   assert.equal(hojaDe(m, 'TC IBK').valores[2][COL_ID_FORM], idDeCorreo('msg-ibk-1') + '|TC:IBK_B|OR:A%3AFondo%20de%20Emergencia');
 });
@@ -3161,7 +3175,7 @@ test('1.10.0: un aviso reenviado sin saludo con nombre queda a nombre de quien l
     para: 'PersonaB <persona-b@example.test>', fecha: new Date(2026, 10, 10, 10, 0) };
   const m = motorCompleto({ hoy: '2026-11-10', propiedades: { CORREO_LECTOR: 'persona-a@example.test' }, hilos: [{ mensajes: [correo] }] });
   m.contexto.leerCorreosDeBancos();
-  const r = m.llamar('pendientes', {});
+  const r = m.llamar('pendientes', {}, TOKEN_PERSONA_B);
   const p = (r.datos.pendientes || r.datos).find((x) => x.id === 'msg-fwd-tc');
   assert.ok(p, JSON.stringify(r));
   assert.equal(p.responsable, 'PersonaB');

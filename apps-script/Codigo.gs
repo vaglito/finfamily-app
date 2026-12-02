@@ -26,7 +26,7 @@
  *   FINFAMILY_ICONOS               ícono elegido para cada tipo de gasto (motor 1.5.1).
  */
 
-var VERSION = '1.34.0';
+var VERSION = '1.35.0';
 var ZONA_HORARIA = 'America/Lima';
 var DIAS_AVISO = 3;
 var SEGUNDOS_CACHE_TOKEN = 300;
@@ -791,7 +791,7 @@ function accionInicio_(usuario, datos) {
     tarjetas: resumen.map(sinConsumos_),
     alertas: alertas(resumen, hoy, DIAS_AVISO),
     totalPorPagar: Math.round(totalPorPagar * 100) / 100,
-    pendientes: contarPendientes_(),
+    pendientes: contarPendientes_(usuario),
     puedeBuscarCompras: puedeBuscarCompras_(usuario),
     gmailPersonal: { bancos: BANCOS_CORREO.map(function (b) { return { banco: b.banco, dominios: b.dominios }; }),
       palabras: PALABRAS_CONSUMO, rechazos: PALABRAS_NO_CONSUMO },
@@ -2858,9 +2858,18 @@ function leerTodosLosPendientes_() {
 }
 
 /** Cuántos consumos esperan confirmación (para la insignia de la app). Nunca lanza. */
-function contarPendientes_() {
+function pendientesDeUsuario_(usuario) {
+  var nombre = normalizar(usuario.nombre);
+  var esLector = puedeBuscarCompras_(usuario);
+  return leerTodosLosPendientes_().filter(function (p) {
+    var responsable = normalizar(p.responsable);
+    return responsable ? responsable === nombre : esLector;
+  });
+}
+
+function contarPendientes_(usuario) {
   try {
-    return pendientesActivos(leerTodosLosPendientes_(), leerCatalogo_()).length;
+    return pendientesActivos(pendientesDeUsuario_(usuario), leerCatalogo_()).length;
   } catch (err) {
     console.warn('FinFamily pendientes: no se pudo contar: ' + err);
     return 0;
@@ -3552,8 +3561,8 @@ function leerCorreosDeBancosNucleo_(extras, paso, manual) {
 }
 
 /** Acción 'pendientes': consumos leídos del correo que esperan confirmación, más recientes primero. */
-function accionPendientes_() {
-  var lista = pendientesActivos(leerTodosLosPendientes_(), leerCatalogo_());
+function accionPendientes_(usuario) {
+  var lista = pendientesActivos(pendientesDeUsuario_(usuario), leerCatalogo_());
   return { pendientes: lista, total: lista.length };
 }
 
@@ -3563,8 +3572,8 @@ function validarIdPendiente_(id) {
 }
 
 /** Fila de "Por confirmar" con ese Id (objeto de leerPendientes) o error si no está. */
-function buscarPendiente_(id) {
-  var lista = leerTodosLosPendientes_();
+function buscarPendiente_(usuario, id) {
+  var lista = pendientesDeUsuario_(usuario);
   for (var i = 0; i < lista.length; i++) if (lista[i].id === id) return lista[i];
   throw errorApp_('datos_invalidos', 'Ese consumo ya no está en la bandeja "Por confirmar".');
 }
@@ -3626,7 +3635,7 @@ function accionConfirmarPendiente_(usuario, datos) {
 }
 
 function confirmarPendienteConCandado_(usuario, datos, id) {
-  var p = buscarPendiente_(id);
+  var p = buscarPendiente_(usuario, id);
   if (normalizar(p.estado) === 'confirmado') return { salida: { confirmado: false, yaEstaba: true } };
   if (normalizar(p.estado) === 'descartado') throw errorApp_('datos_invalidos', 'La compra se descartó. Vuelve a cargar la bandeja.');
   if (p.moneda === 'USD') {
@@ -3647,7 +3656,7 @@ function confirmarPendienteConCandado_(usuario, datos, id) {
 
   var delCorreo = 0;
   try {
-    leerTodosLosPendientes_().forEach(function (q) {
+    pendientesDeUsuario_(usuario).forEach(function (q) {
       if (q.id === p.id || normalizar(q.estado) !== 'confirmado') return;
       if (Math.round(Number(q.monto) * 100) !== Math.round(Number(p.monto) * 100)) return;
       if (q.fecha && Math.abs(diasEntre_(String(q.fecha).slice(0, 10), fecha)) <= 1) delCorreo++;
@@ -3678,7 +3687,7 @@ function accionDescartarPendiente_(usuario, datos) {
   var id = validarIdPendiente_(datos.id);
   var candado = tomarCandado_();
   try {
-    var p = buscarPendiente_(id);
+    var p = buscarPendiente_(usuario, id);
     if (normalizar(p.estado) === 'confirmado') return { descartado: false, yaEstaba: true };
     cambiarEstadoPendiente_(id, 'Descartado', true);
     return { descartado: true };
